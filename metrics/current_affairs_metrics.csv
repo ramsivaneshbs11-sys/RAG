@@ -348,3 +348,11 @@ timestamp,query,mode,stage,latency_ms,input_tokens,output_tokens,provider,routin
 2026-09-18T04:16:44.713351+00:00,what is social-cultural anthropology?,prelims,gen,25773.04,5444,428,gemini,n/a
 2026-09-18T05:23:55.225652+00:00,what is social-cultural anthropology?,prelims,gen,48808.3,6650,535,gemini,n/a
 2026-09-18T05:32:36.337267+00:00,what is social-cultural anthropology?,mains,gen,65657.9,7723,720,gemini,n/a
+2026-10-16T08:03:33.187074+00:00,Two major processes (related to speciation,prelims,gen,0.03,0,0,n/a,n/a
+2026-10-16T08:04:00.199383+00:00,Two major processes (related to speciation,prelims,gen,0.02,0,0,n/a,n/a
+2026-10-16T08:04:46.960911+00:00,What is meant by Anagenesis and Cladogenesis?,prelims,gen,0.02,0,0,n/a,n/a
+2026-10-16T08:05:11.138271+00:00,Modes of Speciation,prelims,gen,0.02,0,0,n/a,n/a
+2026-10-16T08:06:15.442426+00:00,INCARNATIONS OF VISHNU DARWIN'S THEORY OF EVOLUTION,prelims,gen,0.03,0,0,n/a,n/a
+2026-10-16T08:08:05.818395+00:00,who is Mao Tse Tung?,prelims,gen,0.03,0,0,n/a,n/a
+2026-10-16T08:09:50.085240+00:00,Jehad means?,prelims,gen,0.03,0,0,n/a,n/a
+2026-10-16T08:14:04.426440+00:00,Jehad,prelims,gen,0.03,0,0,n/a,n/a

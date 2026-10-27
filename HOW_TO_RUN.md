@@ -1,88 +1,125 @@
 # 🚀 UPSC RAG Learning Assistant — Execution Guide
 
-This document provides complete, updated instructions on how to run the application across all supported environments.
+This document provides complete instructions on how to run the application across **Linux**, **Windows**, and **Docker** environments.
+
+---
+
+## 💡 How It Works Under The Hood (Unified Backend Mode)
+
+**When you run only the backend, the entire application (Frontend + Backend) runs together on port `8000`!**
+
+* The React frontend is compiled into `frontend/dist/`.
+* FastAPI (`app/main.py`) directly mounts `frontend/dist/assets/` and features an SPA catch-all route (`/{full_path:path}`) serving `index.html` for all client-side routes (`/home`, `/chat`, `/news`, `/admin`, etc.).
+* **Result**: You do **not** need Node.js, `npm install`, or a separate frontend server in normal usage or production. Starting FastAPI on port `8000` gives you both the full glassmorphic web UI and all API endpoints at [http://localhost:8000](http://localhost:8000).
 
 ---
 
 ## 🛠️ Prerequisites
 
-1. **Docker Desktop** (Required) — [Download](https://www.docker.com/products/docker-desktop/)
-   * Runs the **Qdrant Vector Database** (`qdrant_db` on port `6333`).
-   * *Must be running in the background.*
-2. **Python** (v3.10 or higher) — [Download](https://www.python.org/)
-3. **Node.js** (v18 or higher) — [Download](https://nodejs.org/) *(only needed if developing or modifying React frontend code)*
-4. **PostgreSQL** *(Optional)*: If PostgreSQL is not installed or running, the backend **automatically falls back to a local SQLite database** (`data/upsc_rag.db`) without any manual setup!
+1. **Docker** (Required for Qdrant Vector Database)
+   * Runs `qdrant_db` on port `6333`.
+2. **Python** (v3.10 or higher)
+3. **Node.js** (v18+) *(Only needed if you modify React code in `frontend/src/` and need to rebuild)*
+4. **PostgreSQL** *(Optional)*: If PostgreSQL is not running, the application **automatically falls back to a local SQLite database** (`data/upsc_rag.db`) with zero configuration!
 
 ---
 
-## ⚡ 1. The Quickest Way (Built-in Mode — Single Port :8000) ⭐
+## 🐧 Running on Linux / macOS
 
-The React frontend is **pre-built** into `frontend/dist`. You only need to run the Python backend, which serves both the API and the full glassmorphic web application together!
+### Option 1: 1-Click Interactive Script (Recommended)
+We provide an automated script that handles Qdrant checking, port cleanup, and startup options:
 
-1. Make sure **Docker Desktop** is open, and start Qdrant:
+```bash
+chmod +x start_dev.sh
+./start_dev.sh
+```
+* Select `[1]` to launch the **Unified Backend Mode** (serves full UI + API on `http://localhost:8000`).
+* Select `[2]` if you are actively editing React files and want Vite Hot Reload on `http://localhost:5173`.
+* Select `[3]` to rebuild the frontend with `npm run build` and launch on `http://localhost:8000`.
+* Select `[4]` to launch everything with Docker Compose.
+
+---
+
+### Option 2: Manual Terminal (Run Backend Only) ⭐
+To run directly without scripts:
+
+1. **Start Qdrant container**:
    ```bash
    docker start qdrant_db
    ```
-   *(If you haven't created the container yet, run: `docker run -d --name qdrant_db -p 6333:6333 -p 6334:6334 -v qdrant_storage:/qdrant/storage qdrant/qdrant:latest`)*
+   *(If not created yet: `docker run -d --name qdrant_db -p 6333:6333 -p 6334:6334 -v qdrant_storage:/qdrant/storage qdrant/qdrant:latest`)*
 
-2. Open a terminal in the project root folder and start FastAPI:
+2. **Activate your Python environment and install dependencies**:
    ```bash
-   python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+   python3 -m venv venv
+   source venv/bin/activate
+   pip install -r requirements.txt
    ```
 
-3. Open your browser:
+3. **Start the Unified Backend Server**:
+   ```bash
+   python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+   ```
+
+4. **Open in browser**:
    * **Full Web Application & Chat**: [http://localhost:8000](http://localhost:8000)
-   * **Interactive Swagger API Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
+   * **Swagger API Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
    * **Health Check**: [http://localhost:8000/health](http://localhost:8000/health)
 
-> **No Node.js, `npm install`, or PostgreSQL setup required in this mode!**
-
 ---
 
-## 💻 2. Full Development Environment (Windows 1-Click Script)
-
-If you are modifying React UI code and want live Hot Module Reloading (HMR):
-
-1. Make sure Docker Desktop is open.
-2. In the project root, run:
-   ```powershell
-   .\start_dev.bat
-   ```
-   *This automatically:*
-   * Kills any stuck processes on ports 8000 and 5173.
-   * Starts FastAPI backend on `http://localhost:8000`.
-   * Starts Vite React frontend on `http://localhost:5173`.
-   * Opens the app in your browser automatically.
-
----
-
-## 🐧 3. Manual Dual-Terminal Setup (macOS / Linux / Dev)
-
-### Terminal 1 — Backend:
-```bash
-pip install -r requirements.txt
-python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-### Terminal 2 — Frontend:
-```bash
-cd frontend
-npm install
-npm run dev
-```
-* **Development Frontend**: [http://localhost:5173](http://localhost:5173)
-
----
-
-## 🐳 4. Full Docker Deployment
-
-To run everything (Backend + Pre-built Frontend + Qdrant) inside Docker containers:
+### Option 3: Full Docker Deployment
+Run everything (FastAPI + Pre-built UI + Qdrant) in isolated containers:
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
 * Access the app at: [http://localhost:8000](http://localhost:8000)
 * Stop containers: `docker compose down`
+
+---
+
+## 💻 Running on Windows
+
+### Option 1: 1-Click Batch Script
+In the project root, simply double-click or run:
+```powershell
+.\start_dev.bat
+```
+* Press `ENTER` for Dev Mode (Backend on `:8000` + Vite on `:5173` with Hot Reload).
+* Press `P` for Production Mode (Builds frontend and serves everything unified on `:8000`).
+
+---
+
+### Option 2: Manual Backend Only (PowerShell / Command Prompt)
+1. Start Qdrant:
+   ```powershell
+   docker start qdrant_db
+   ```
+2. Start FastAPI:
+   ```powershell
+   python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+   ```
+3. Open [http://localhost:8000](http://localhost:8000) in your browser.
+
+---
+
+## 🎨 If You Edit Frontend Code (`frontend/src/`)
+
+If you modify React components or styles in `frontend/src/`:
+
+* **To update the unified backend UI**:
+  ```bash
+  cd frontend
+  npm run build
+  cd ..
+  ```
+  The newly built bundle in `frontend/dist/` will be immediately served by FastAPI on port `8000`!
+
+* **For real-time development (Hot Module Reloading - HMR)**:
+  Run backend and frontend concurrently:
+  * **Terminal 1 (Backend)**: `uvicorn app.main:app --reload --port 8000`
+  * **Terminal 2 (Frontend)**: `cd frontend && npm run dev` (Access at `http://localhost:5173`)
 
 ---
 
@@ -118,32 +155,28 @@ SERPER_API_KEY=your_serper_api_key_here
 
 ## 🔧 Useful Commands & Shortcuts
 
-| Action | Command |
-|:---|:---|
-| **Rebuild Frontend after UI edits** | `cd frontend && npm run build` |
-| **Check Qdrant Collections & Points** | Open [http://localhost:6333/dashboard](http://localhost:6333/dashboard) |
-| **Extract a Scanned PDF via Gemini Vision** | `python scripts/gemini_batch_extract.py "path/to/book.pdf"` |
-| **Batch Ingest Scanned Books Directory** | `python scripts/run_scanned_ingestion.py` |
-| **Run Unit & Integration Tests** | `pytest tests/ -v` |
-| **Trigger Daily News Scraper Manually** | `python pipeline/daily_news_scraper.py` |
+| Action | Command (Linux / macOS) | Command (Windows) |
+|:---|:---|:---|
+| **Run Unified App (UI + API)** | `python3 -m uvicorn app.main:app --port 8000 --reload` | `python -m uvicorn app.main:app --port 8000 --reload` |
+| **Rebuild Frontend Bundle** | `cd frontend && npm run build` | `cd frontend && npm run build` |
+| **Check Qdrant Dashboard** | [http://localhost:6333/dashboard](http://localhost:6333/dashboard) | [http://localhost:6333/dashboard](http://localhost:6333/dashboard) |
+| **Extract a Scanned PDF via Gemini** | `python3 scripts/gemini_batch_extract.py "book.pdf"` | `python scripts/gemini_batch_extract.py "book.pdf"` |
+| **Batch Ingest Scanned Books** | `python3 scripts/run_scanned_ingestion.py` | `python scripts/run_scanned_ingestion.py` |
+| **Run Test Suite** | `pytest tests/ -v` | `pytest tests/ -v` |
+| **Trigger Daily News Scraper** | `python3 pipeline/daily_news_scraper.py` | `python pipeline/daily_news_scraper.py` |
 
 ---
 
 ## ❓ Troubleshooting
 
-- **"Answer generation temporarily unavailable" / Model Spikes**:
-  * Verify that `GEMINI_API_KEY` in `.env` is valid and active.
-  * The backend automatically handles fallback rotation if an individual key encounters rate limits.
-- **Port 8000 or 5173 already in use**:
-  * Run `.\start_dev.bat` (it automatically terminates orphan processes) or run:
-    ```powershell
-    netstat -ano | findstr :8000
-    taskkill /PID <PID> /F
-    ```
+- **Port 8000 is already in use**:
+  * **Linux**: `fuser -k 8000/tcp` or `kill -9 $(lsof -t -i:8000)`
+  * **Windows**: `netstat -ano | findstr :8000` then `taskkill /PID <PID> /F` (or run `.\start_dev.bat`)
+- **UI shows "React UI not built yet" (503)**:
+  * Run `cd frontend && npm install && npm run build` to compile the frontend assets into `frontend/dist`.
 - **Qdrant Connection Refused**:
-  * Ensure Docker Desktop is running. Start the container with:
-    ```bash
-    docker start qdrant_db
-    ```
+  * Ensure Docker is running, then run `docker start qdrant_db`.
 - **PostgreSQL Connection Failed**:
   * No action required! The application automatically catches connection failures and uses local SQLite (`data/upsc_rag.db`) seamlessly.
+- **"Answer generation temporarily unavailable"**:
+  * Check that `GEMINI_API_KEY` is present and valid in your `.env` file.

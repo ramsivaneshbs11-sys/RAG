@@ -1,14 +1,12 @@
 import React from 'react';
-import logoImg from '../assets/logo/split/Selva\'s_IAS_Academy_Logo.png';
+import { GraduationCap } from 'lucide-react';
 
-const Logo = ({ className = "h-16 w-auto", showText = true }) => {
+const Logo = ({ className = "h-12 w-auto", showText = true }) => {
   return (
     <div className={`flex items-center gap-2.5 ${className}`}>
-      <img 
-        src={logoImg} 
-        alt="Selva's IAS Academy" 
-        className="h-full w-auto object-contain shrink-0"
-      />
+      <div className="p-2 bg-upsc-navy text-upsc-gold rounded-xl shadow-md shrink-0 flex items-center justify-center">
+        <GraduationCap className="w-6 h-6" />
+      </div>
       {showText && (
         <div className="flex flex-col shrink-0 min-w-0">
           <div className="flex items-center gap-1 flex-wrap">
@@ -29,3 +27,4 @@ const Logo = ({ className = "h-16 w-auto", showText = true }) => {
 };
 
 export default Logo;
+
