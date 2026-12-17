@@ -134,7 +134,7 @@ def _create_qdrant_collection(collection_name: str) -> tuple[bool, str | None]:
         from qdrant_client import QdrantClient
         from qdrant_client.models import Distance, VectorParams
 
-        client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT)
+        client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT, check_compatibility=False)
         existing = {col.name for col in client.get_collections().collections}
 
         if collection_name in existing:
@@ -169,7 +169,7 @@ def _drop_qdrant_collection(collection_name: str) -> tuple[bool, str | None]:
     try:
         from qdrant_client import QdrantClient
 
-        client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT)
+        client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT, check_compatibility=False)
         existing = {col.name for col in client.get_collections().collections}
 
         if collection_name not in existing:
@@ -287,10 +287,9 @@ def register_classification(
         "created_at": record.created_at.isoformat(),
         "warnings": warnings,
         "next_steps": [
-            f"Upload PDFs for '{body.name}' using POST /api/v1/documents "
-            f"with classification='{body.name}' (after re-adding it to ClassificationEnum).",
-            "The query classifier will automatically use the new anchors "
-            "when routing queries to this classification.",
+            f"Upload PDFs for '{body.name}' using POST /api/v1/documents or POST /api/v2/documents "
+            f"with classification='{body.name}'.",
+            "The query classifier and retrieval router will automatically include this classification.",
         ],
     }
 

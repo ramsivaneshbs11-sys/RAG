@@ -31,6 +31,7 @@ from app.retrieval.vector_search    import search_collections
 from app.retrieval.search_pipeline  import parallel_search
 from app.retrieval.reranker         import rerank
 from app.retrieval.sibling_expansion import expand_with_siblings
+from app.services.qdrant_service    import resolve_collection_name, get_all_collection_names
 
 logger = logging.getLogger(__name__)
 
@@ -44,14 +45,13 @@ def _top_n_collections(all_scores: dict[str, float], n: int) -> list[str]:
         n:          Number of top classes to pick.
 
     Returns:
-        List of Qdrant collection name strings (from QDRANT_COLLECTION_MAP).
-        Skips any class that has no mapped collection.
+        List of Qdrant collection name strings (resolved for built-in or dynamic classes).
     """
     sorted_classes = sorted(all_scores.items(), key=lambda x: x[1], reverse=True)
     collections    = []
     for cls, _ in sorted_classes[:n]:
-        col = QDRANT_COLLECTION_MAP.get(cls)
-        if col:
+        col = resolve_collection_name(cls)
+        if col and col not in collections:
             collections.append(col)
     return collections
 
@@ -230,7 +230,7 @@ def route_and_retrieve(
     # ── Route: Low Confidence — Check Local Collections First, then Web ────────
     else:
         routing = "low_confidence_local"
-        all_collections = list(QDRANT_COLLECTION_MAP.values())
+        all_collections = get_all_collection_names()
         logger.info(
             f"Router: LOW confidence ({confidence:.2f}) → "
             f"Searching all local collections first: {all_collections}"
@@ -281,7 +281,7 @@ def route_and_retrieve(
     if routing in ("high_confidence", "medium_confidence"):
         best_score = max((c.get("rerank_score", -999) for c in top_chunks), default=-999)
         if best_score < FALLBACK_THRESHOLD:
-            all_collections = list(QDRANT_COLLECTION_MAP.values())
+            all_collections = get_all_collection_names()
             searched = set(collections)
             remaining = [c for c in all_collections if c not in searched]
             if remaining:

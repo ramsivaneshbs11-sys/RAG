@@ -356,3 +356,27 @@ timestamp,query,mode,stage,latency_ms,input_tokens,output_tokens,provider,routin
 2026-10-16T08:08:05.818395+00:00,who is Mao Tse Tung?,prelims,gen,0.03,0,0,n/a,n/a
 2026-10-16T08:09:50.085240+00:00,Jehad means?,prelims,gen,0.03,0,0,n/a,n/a
 2026-10-16T08:14:04.426440+00:00,Jehad,prelims,gen,0.03,0,0,n/a,n/a
+2026-10-27T12:09:25.678485+00:00,"1. Explain the concepts of Limited War, Modern War and Total War. Trace the hist",prelims,gen,0.05,0,0,n/a,n/a
+2026-10-27T12:25:03.938593+00:00,"1. Explain the concepts of Limited War, Modern War and Total War. Trace the hist",prelims,gen,0.05,0,0,n/a,n/a
+2026-10-27T12:37:32.802960+00:00,"Explain the concepts of Limited War, Modern War and Total War. Trace the histori",prelims,gen,0.05,0,0,n/a,n/a
+2026-10-27T12:51:17.978969+00:00,"Explain the concepts of Limited War, Modern War and Total War. Trace the histori",prelims,gen,2885.85,0,0,n/a,n/a
+2026-10-27T12:56:07.182648+00:00,"Explain the concepts of Limited War, Modern War and Total War. Trace the histori",prelims,gen,3250.01,0,0,n/a,n/a
+2026-10-27T13:05:27.866522+00:00,What is the capital of India?,prelims,gen,4312.78,0,0,n/a,n/a
+2026-10-27T13:10:10.191182+00:00,What is UPSC?,prelims,gen,24490.45,0,0,n/a,n/a
+2026-10-27T13:12:38.846818+00:00,What is the mandate of UPSC?,prelims,gen,3653.03,1768,292,groq,n/a
+2026-10-27T13:12:56.216850+00:00,What is the mandate of UPSC?,prelims,gen,3672.57,1768,379,groq,n/a
+2026-10-27T13:21:10.269208+00:00,"Explain the concepts of Limited War, Modern War and Total War. Trace the histori",prelims,gen,3871.59,5238,375,groq,n/a
+2026-10-27T13:22:36.447562+00:00,How did the French Revolution transform military manpower and the nature of warf,prelims,gen,4738.8,5178,516,groq,n/a
+2026-10-27T13:31:41.478401+00:00,"In Total War, civilians become both participants in the war effort and targets o",prelims,gen,24165.77,0,0,n/a,n/a
+2026-10-27T13:37:45.751603+00:00,What is the Harappan Civilization?,prelims,gen,1453.51,0,0,n/a,n/a
+2026-10-28T11:45:16.376361+00:00,What are the fundamental duties under Article 51A?,prelims,gen,6842.82,0,0,n/a,n/a
+2026-10-28T11:47:09.053377+00:00,What are the fundamental duties under Article 51A?,prelims,gen,3256.2,1824,463,groq,n/a
+2026-10-28T11:48:54.975974+00:00,What is Article 32 of Indian Constitution?,prelims,gen,3722.61,1822,371,groq,n/a
+2026-10-29T11:06:31.654582+00:00,What are the major town planning features of the Indus Valley Civilization?,prelims,gen,2615.21,1831,430,groq,n/a
+2026-10-29T11:06:37.601745+00:00,Explain the causes and significance of the 1857 Revolt in Indian history.,mains,gen,2887.26,1963,624,groq,n/a
+2026-10-29T11:06:44.244654+00:00,What was the significance of the Non-Cooperation Movement launched by Mahatma Ga,prelims,gen,2989.97,1799,578,groq,n/a
+2026-10-29T11:08:41.743678+00:00,What are the major town planning features of the Indus Valley Civilization?,prelims,gen,2510.62,1831,475,groq,n/a
+2026-10-29T11:10:06.514060+00:00,What are the major town planning features of the Indus Valley Civilization?,prelims,gen,3368.5,1831,418,groq,n/a
+2026-10-29T11:10:10.502725+00:00,Explain the causes and significance of the 1857 Revolt in Indian history.,mains,gen,3064.14,1963,596,groq,n/a
+2026-10-29T11:10:14.689284+00:00,What was the significance of the Non-Cooperation Movement launched by Mahatma Ga,prelims,gen,3265.74,1799,634,groq,n/a
+2026-10-29T11:10:18.719779+00:00,What is cultural ecology and who proposed it in anthropological theory?,prelims,gen,3105.34,1830,408,groq,n/a

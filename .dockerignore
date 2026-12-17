@@ -38,12 +38,9 @@ uploads/
 # Environments & Secrets
 .env
 
-# Frontend Build & Node Modules
-frontend/node_modules/
-frontend/dist/
-frontend/.vite/
-admin_page/node_modules/
-admin_page/dist/
+# Frontend Folders (excluded from standalone API image)
+frontend/
+admin_page/
 
 # Document / Log Artifacts
 *.log

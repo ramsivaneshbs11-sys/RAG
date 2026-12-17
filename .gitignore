@@ -13,9 +13,10 @@ inputs/
 outputs/
 preprocessed/
 
-# OS files
+# OS & IDE files
 .DS_Store
 Thumbs.db
+.vscode/
 
 # Environments and Secrets
 .env

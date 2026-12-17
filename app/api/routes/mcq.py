@@ -418,12 +418,20 @@ async def generate_mcqs(request: MCQGenerateRequest):
         prompt_content = f"Source: Uploaded PDF Document ({request.pdf_name}){topic_suffix}\n\nDocument Content:\n{sampled_content}"
     else:
         prompt_content = f"Subject: {request.subject}\nTopic: {request.topic}"
-        # ── Query Qdrant RAG vector database for ingested PDFs (History / Anthropology) ──
+        # ── Query Qdrant RAG vector database for ingested PDFs ────────────────
         try:
+            from app.core.config import get_all_allowed_classifications
+            from app.database.session import SessionLocal
             from app.retrieval.retrieval_router import route_and_retrieve
+
             search_query = f"{request.subject} {request.topic}".strip()
-            subj_lower = (request.subject or "").lower()
-            cls_name = "Anthropology" if "anthro" in subj_lower else "History"
+            subj_lower = (request.subject or "").strip().lower()
+            with SessionLocal() as db:
+                allowed = get_all_allowed_classifications(db)
+            matched_cls = next((c for c in allowed if c.lower() == subj_lower), None)
+            if not matched_cls:
+                matched_cls = "Anthropology" if "anthro" in subj_lower else "History"
+            cls_name = matched_cls
             classifier_result = {
                 "classification": cls_name,
                 "confidence": 0.95,

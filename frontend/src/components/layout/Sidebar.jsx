@@ -10,6 +10,7 @@ import Logo from '../Logo';
 const STUDENT_MENU = [
   { name: 'Ask UPSC AI',    icon: MessageSquare, label: 'AI Chat' },
   { name: 'MCQ Practice AI', icon: CheckSquare,   label: 'MCQ'     },
+  { name: 'Mains Evaluator',  icon: FileText,      label: 'Mains'   },
   { name: 'Daily News',      icon: Newspaper,     label: 'News'    },
   { name: 'Quick Notes',     icon: BookMarked,    label: 'Notes'   },
 ];

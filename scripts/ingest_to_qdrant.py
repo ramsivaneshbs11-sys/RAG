@@ -59,7 +59,7 @@ def get_qdrant_client():
     from qdrant_client import QdrantClient
     from app.core.config import QDRANT_HOST, QDRANT_PORT
     logger.info(f"Connecting to Qdrant at {QDRANT_HOST}:{QDRANT_PORT} ...")
-    client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT)
+    client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT, check_compatibility=False)
     logger.info("Qdrant client connected ✓")
     return client
 

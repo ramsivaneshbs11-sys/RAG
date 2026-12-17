@@ -45,6 +45,7 @@ GREETING    = "GREETING"
 CASUAL      = "CASUAL"
 FOLLOW_UP   = "FOLLOW_UP"
 KNOWLEDGE   = "KNOWLEDGE"
+MENTOR      = "MENTOR"
 OUT_OF_SCOPE = "OUT_OF_SCOPE"
 
 ROUTE_DIRECT = "DIRECT_RESPONSE"
@@ -206,6 +207,58 @@ _OOS_PATTERNS: list[str] = [
 _OOS_COMPILED = [re.compile(p, re.IGNORECASE) for p in _OOS_PATTERNS]
 
 
+
+# ─── Mentor Strategy & Guidance Patterns ─────────────────────────────────────
+_MENTOR_PATTERNS: list[str] = [
+    r"\b(how to start|how do i start|how should i begin|how to begin|how to prepare|how should i prepare)\b.*\b(upsc|civil services|ias|ips|exam|prelims|mains|preparation)\b",
+    r"\b(strategy|study plan|timetable|routine|roadmap|schedule|daily routine)\b.*\b(upsc|ias|prelims|mains|exam|preparation)\b",
+    r"\b(demotivat\w*|stressed|anxious|anxiety|scared|fear of failure|feeling low|depress\w*|losing hope|cant focus|cannot focus|burnout)\b",
+    r"\b(how many hours|hours should i study|time management|how to manage time)\b",
+    r"\b(which optional|how to choose optional|best optional|optional subject choice)\b",
+    r"\b(how to read ncert|which ncert|how to read newspaper|the hindu or indian express)\b",
+    r"\b(how to write answers|answer writing strategy|when to start answer writing)\b",
+    r"\b(how to prepare for prelims|prelims in \d+ (?:months?|days?)|crack prelims)\b",
+]
+_MENTOR_COMPILED = [re.compile(p, re.IGNORECASE) for p in _MENTOR_PATTERNS]
+
+_MENTOR_RESPONSES = {
+    "start": (
+        "### 🌟 Welcome to the UPSC Journey, Aspirant!\n\n"
+        "Starting UPSC preparation requires a disciplined, step-by-step approach:\n\n"
+        "1. **Master the Syllabus**: Download the official UPSC CSE syllabus and understand each GS paper keyword.\n"
+        "2. **Build Foundations with NCERTs**: Begin with History (Class 6-12), Polity (Class 9-12), and Geography (Class 6-12).\n"
+        "3. **Daily Newspaper Habit**: Read *The Hindu* or *The Indian Express* focusing on Government policies, Supreme Court judgments, and editorial analysis.\n"
+        "4. **Analyze PYQs**: Check the past 5-10 years of Prelims & Mains questions to see what UPSC actually asks.\n\n"
+        "💡 *What subject or topic would you like to explore first today?*"
+    ),
+    "motivation": (
+        "### 🌟 Take a Deep Breath, Aspirant!\n\n"
+        "It is completely normal to feel overwhelmed during UPSC preparation. Every topper you look up to has gone through this exact phase of doubt and anxiety.\n\n"
+        "Here are 3 grounding reminders:\n"
+        "• **One Day at a Time**: Don't carry the weight of all 4 GS papers today. Win today's 4-6 focused hours.\n"
+        "• **Consistency > Intensity**: 5 focused hours every day beats studying 12 hours once a week with burnout.\n"
+        "• **Trust Your Effort**: Progress is silent. The revision you do today builds your foundation for the exam hall.\n\n"
+        "Take a short walk, drink some water, and come back with a single targeted topic. *I'm right here with you—what shall we revise together?*"
+    ),
+    "schedule": (
+        "### ⏱️ Balanced UPSC Daily Timetable (6-8 Hours)\n\n"
+        "• **Slot 1 (2-3 hrs - Morning)**: Heavy Core Static Subject (Polity / History / Economy) when your mind is freshest.\n"
+        "• **Slot 2 (1.5-2 hrs - Afternoon)**: Current Affairs reading (*The Hindu* / *IE* + Monthly compilation notes).\n"
+        "• **Slot 3 (2 hrs - Evening)**: Optional Subject / CSAT / Ethics revision.\n"
+        "• **Slot 4 (45 mins - Night)**: Active Recall & PYQ revision (Solve 15-20 MCQs or 1 Mains question).\n\n"
+        "💡 *Tip: Take a mandatory 10-minute break between each slot. Which slot needs tuning in your routine?*"
+    ),
+    "general": (
+        "### 🎯 UPSC Coaching Guidance\n\n"
+        "Success in UPSC Civil Services comes down to three non-negotiables:\n"
+        "1. **Limited Sources**: Keep one standard reference per subject (e.g., Laxmikanth for Polity, Spectrum for Modern History).\n"
+        "2. **Multiple Revisions**: Revising one book 5 times is infinitely better than reading 5 different books once.\n"
+        "3. **Mock Tests & PYQs**: Practice Prelims MCQs and Mains answer writing early.\n\n"
+        "Feel free to ask me any specific question about subject sources, syllabus breakdown, or study methods!"
+    )
+}
+
+
 # ─── Normalizer ──────────────────────────────────────────────────────────────
 
 def normalize_query(query: str) -> str:
@@ -224,7 +277,10 @@ def is_bot_identity_query(normalized: str) -> bool:
     These look like WH-questions but are CASUAL, not KNOWLEDGE.
     Must be checked BEFORE is_knowledge_override().
     """
-    return normalized in _BOT_IDENTITY_PHRASES
+    if normalized in _BOT_IDENTITY_PHRASES:
+        return True
+    # Handle compound greetings like "hi there, how are you", "hello who are you"
+    return any(p in normalized for p in ["how are you", "how do you do", "who are you", "what can you do"])
 
 
 def is_knowledge_override(normalized: str) -> bool:
@@ -264,6 +320,14 @@ def is_follow_up(normalized: str, conversation_context: Optional[str]) -> bool:
     return normalized in _FOLLOWUP_AMBIGUOUS
 
 
+def is_mentor_query(original: str) -> bool:
+    """Check for UPSC study strategy, motivation, timeline, or roadmap queries."""
+    for pattern in _MENTOR_COMPILED:
+        if pattern.search(original):
+            return True
+    return False
+
+
 def is_out_of_scope(original: str) -> bool:
     """Check for off-topic patterns (sports scores, recipes, etc.)."""
     for pattern in _OOS_COMPILED:
@@ -276,6 +340,14 @@ def is_out_of_scope(original: str) -> bool:
 
 def get_direct_response(intent: str, normalized: str) -> str:
     """Return a static template response. No LLM call required."""
+    if intent == MENTOR:
+        if any(w in normalized for w in ["demotivat", "stress", "anxious", "scared", "fear", "depress", "burnout"]):
+            return _MENTOR_RESPONSES["motivation"]
+        elif any(w in normalized for w in ["start", "begin", "initiate", "roadmap"]):
+            return _MENTOR_RESPONSES["start"]
+        elif any(w in normalized for w in ["hours", "time", "routine", "timetable", "schedule"]):
+            return _MENTOR_RESPONSES["schedule"]
+        return _MENTOR_RESPONSES["general"]
     if intent == GREETING:
         return _GREETING_RESPONSES.get(normalized, _DEFAULT_GREETING_RESPONSE)
     if intent == CASUAL:
@@ -351,7 +423,19 @@ def classify_intent(
         _log_intent(query, result)
         return result
 
-    # ── Step 2: Out-of-scope check ────────────────────────────────────────────
+    # ── Step 2a: UPSC Mentorship / Strategy / Motivation ─────────────────────
+    if is_mentor_query(query):
+        response = get_direct_response(MENTOR, normalized)
+        result = IntentResult(
+            intent=MENTOR, route=ROUTE_DIRECT,
+            rag_bypassed=True, direct_response=response, confidence=0.95,
+            details={"reason": "mentor_strategy_match"},
+        )
+        result.latency_ms = (time.perf_counter() - t0) * 1000
+        _log_intent(query, result)
+        return result
+
+    # ── Step 2b: Out-of-scope check ───────────────────────────────────────────
     if is_out_of_scope(query):
         response = get_direct_response(OUT_OF_SCOPE, normalized)
         result = IntentResult(

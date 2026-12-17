@@ -228,6 +228,10 @@ async def query_rag(
         cached = get_response(query, mode, sub_mode=sub_mode)
         if cached is not None:
             cached["cache_hit"] = True
+            cached.setdefault("intent", intent_result.intent)
+            cached.setdefault("route", cached.get("routing", "RAG"))
+            cached.setdefault("rag_bypassed", False)
+            cached["latency_ms"] = round((time.perf_counter() - t_start) * 1000, 2)
             logger.info(f"[QUERY] Cache HIT — returning stored answer instantly.")
             return QueryResponse(**cached)
 
@@ -239,13 +243,9 @@ async def query_rag(
         # Load last 10 messages (5 turns) Chronologically
         history_msgs = await asyncio.to_thread(get_session_history, db, session_id, limit=10)
         history_str = format_history_for_prompt(history_msgs)
-        # Rewrite query to be standalone if history exists
-        search_query = await asyncio.to_thread(condense_query, query, history_str)
-    elif mode == "current_affairs" and history_str.strip() != "No previous conversation history.":
-        # Gap 6 fix: also condense for CA mode when history is available without a session_id
-        # Resolves follow-up pronouns ("Tell me more about it") in multi-turn CA conversations
-        search_query = await asyncio.to_thread(condense_query, query, history_str)
-        logger.debug(f"[QUERY] CA multi-turn condensed: '{query[:40]}' → '{search_query[:40]}'")
+        # Only condense if history exists (skips extra LLM call on first turn)
+        if history_str and history_str != "No previous conversation history.":
+            search_query = await asyncio.to_thread(condense_query, query, history_str)
 
     # ── Step 1: Classify (using condensed search_query) ────────────────────────
     try:
@@ -330,8 +330,16 @@ async def query_rag(
             f"No other database was searched."
         )
     elif routing == "medium_confidence":
+        top_two = [
+            cls for cls, _ in sorted(
+                classifier_result.get("all_scores", {}).items(),
+                key=lambda item: item[1],
+                reverse=True,
+            )[:2]
+        ]
+        top_two_label = " + ".join(top_two) if top_two else classification
         log_info = (
-            f"Query routed to top-2 databases (History + Anthropology). "
+            f"Query routed to top-2 databases ({top_two_label}). "
             f"{candidate_count} candidate chunks merged and reranked. "
             f"Answer backed by {citation_count} source(s)."
         )
@@ -370,6 +378,7 @@ async def query_rag(
         f"candidates={len(candidates)}, chunks={len(chunk_results)}"
     )
 
+    latency_ms = round((time.perf_counter() - t_start) * 1000, 2)
     result_payload = QueryResponse(
         query=            query,
         mode=             generation.get("mode", mode),
@@ -386,6 +395,10 @@ async def query_rag(
         gated=            generation.get("gated", False),
         gate_reason=      generation.get("gate_reason"),
         cache_hit=        False,
+        intent=           intent_result.intent,
+        route=            routing,
+        rag_bypassed=     False,
+        latency_ms=       latency_ms,
         log_info=         log_info,
         chunks=           chunk_results,
     )

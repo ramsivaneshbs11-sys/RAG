@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Body, HTTPException
 
 logger = logging.getLogger(__name__)
 
@@ -212,21 +212,23 @@ def get_storage_stats():
     try:
         from qdrant_client import QdrantClient
         from app.core.config import QDRANT_HOST, QDRANT_PORT
-        client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT, timeout=5)
+        client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT, timeout=5, check_compatibility=False)
         collections = client.get_collections().collections
+        collections_info = []
+        for col in collections:
+            info = client.get_collection(col.name)
+            vectors_count = (
+                getattr(info, "points_count", None)
+                or getattr(info, "vectors_count", 0)
+                or 0
+            )
+            collections_info.append({
+                "name": col.name,
+                "vectors_count": vectors_count,
+            })
         result["qdrant"] = {
             "status":      "connected",
-            "collections": [
-                {
-                    "name":         col.name,
-                    "vectors_count": (
-                        getattr(client.get_collection(col.name), "points_count", None)
-                        or getattr(client.get_collection(col.name), "vectors_count", 0)
-                        or 0
-                    ),
-                }
-                for col in collections
-            ],
+            "collections": collections_info,
             "total_collections": len(collections),
         }
     except Exception as exc:
@@ -260,3 +262,53 @@ def get_storage_stats():
 
     result["timestamp"] = time.time()
     return result
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# RAGAS Benchmark Endpoints
+# ─────────────────────────────────────────────────────────────────────────────
+
+@router.get(
+    "/benchmark/latest",
+    response_model=dict[str, Any],
+    summary="Get latest RAGAS benchmark results",
+)
+def get_latest_benchmark():
+    """
+    Returns the latest RAGAS automated benchmark scorecard and test results.
+    """
+    import json
+    from app.core.config import METRICS_DIR
+    json_path = METRICS_DIR / "ragas_benchmark_latest.json"
+    if not json_path.exists():
+        return {
+            "status": "NOT_RUN",
+            "message": "No benchmark has been executed yet."
+        }
+    try:
+        with open(json_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to read benchmark report: {e}")
+
+
+@router.post(
+    "/benchmark/run",
+    response_model=dict[str, Any],
+    summary="Execute RAGAS automated benchmark",
+)
+def execute_benchmark(payload: dict[str, Any] | None = Body(default=None)):
+    """
+    Triggers the RAGAS evaluation suite across curated UPSC benchmark questions.
+    """
+    from app.evaluation.ragas_evaluator import run_benchmark
+    sample_size = None
+    if payload and "sample_size" in payload:
+        sample_size = int(payload["sample_size"])
+
+    try:
+        summary = run_benchmark(sample_size=sample_size)
+        return summary
+    except Exception as e:
+        logger.exception(f"[RAGAS] Benchmark execution failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Benchmark execution failed: {e}")

@@ -13,6 +13,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Plus, Trash2, FileText, Edit3 } from 'lucide-react';
 
 const MCQPractice = lazy(() => import('../components/tools/MCQPractice'));
+const MainsEvaluator = lazy(() => import('../components/tools/MainsEvaluator'));
 const DailyNews = lazy(() => import('../components/tools/DailyNews'));
 const AdminPanel = lazy(() => import('../components/tools/AdminPanel'));
 
@@ -74,7 +75,7 @@ const Home = () => {
     }
   };
 
-  const isKnownTool = ['Ask UPSC AI', 'MCQ Practice AI', 'Daily News'].includes(activeTab) || isAdminTab;
+  const isKnownTool = ['Ask UPSC AI', 'MCQ Practice AI', 'Mains Evaluator', 'Daily News'].includes(activeTab) || isAdminTab;
 
   return (
     <div className="flex min-h-screen bg-[var(--bg-dark)]">
@@ -99,6 +100,11 @@ const Home = () => {
           {/* MCQ Practice AI — Preserved so practice state is not lost */}
           <div className={`h-full ${activeTab === 'MCQ Practice AI' ? 'block' : 'hidden'}`}>
             <MCQPractice />
+          </div>
+
+          {/* Mains Answer Evaluator */}
+          <div className={`h-full ${activeTab === 'Mains Evaluator' ? 'block' : 'hidden'}`}>
+            <MainsEvaluator />
           </div>
 
           {/* Daily News */}

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  BookOpen, FileText, Upload, CheckCircle2, XCircle, RefreshCw, Trophy, 
+  Clock, Flag, Timer, BookOpen, FileText, Upload, CheckCircle2, XCircle, RefreshCw, Trophy, 
   Settings, AlertCircle, PlayCircle, Filter, Trash2, ArrowLeft, ChevronLeft, 
   ChevronRight, Sparkles, HelpCircle, FileCheck, Layers, History, Shield, 
   BarChart3, Check, X, Award, RotateCcw, Plus, Lightbulb, Search
@@ -40,6 +40,43 @@ const MCQPractice = () => {
   const [currentIdx, setCurrentIdx] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState({}); // { 0: 2, 1: 0 }
   const [errorMsg, setErrorMsg] = useState(null);
+
+  // Exam Drill & Timer States
+  const [practiceMode, setPracticeMode] = useState('practice'); // 'practice' | 'exam'
+  const [timeRemaining, setTimeRemaining] = useState(300); // countdown in seconds
+  const [isTimerRunning, setIsTimerRunning] = useState(false);
+  const [markedForReview, setMarkedForReview] = useState({}); // { [idx]: true }
+
+  // Format Time Helper
+  const formatTime = (secs) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  };
+
+  // Toggle Mark for Review
+  const toggleMarkForReview = (idx) => {
+    setMarkedForReview(prev => ({ ...prev, [idx]: !prev[idx] }));
+  };
+
+  // Active Timer Countdown Effect
+  useEffect(() => {
+    let interval = null;
+    if (phase === 'quiz' && practiceMode === 'exam' && isTimerRunning) {
+      interval = setInterval(() => {
+        setTimeRemaining((prev) => {
+          if (prev <= 1) {
+            clearInterval(interval);
+            setIsTimerRunning(false);
+            setTimeout(() => { handleConfirmSubmit(); }, 100);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    }
+    return () => { if (interval) clearInterval(interval); };
+  }, [phase, practiceMode, isTimerRunning]);
 
   // Submission & Validation Modal State
   const [showValidationModal, setShowValidationModal] = useState(false);
@@ -184,8 +221,12 @@ const MCQPractice = () => {
 
       setQuestions(data.questions);
       setSelectedAnswers({});
+      setMarkedForReview({});
       setCurrentIdx(0);
       setExpandedExplanations({});
+      const durationSeconds = finalCount * 60; // 1 min per question
+      setTimeRemaining(durationSeconds);
+      setIsTimerRunning(practiceMode === 'exam');
       setPhase('quiz');
     } catch (err) {
       console.error('MCQ Generation Failed:', err);
@@ -193,8 +234,12 @@ const MCQPractice = () => {
       const fallbackQuestions = generateFallbackLocal(finalCount);
       setQuestions(fallbackQuestions);
       setSelectedAnswers({});
+      setMarkedForReview({});
       setCurrentIdx(0);
       setExpandedExplanations({});
+      const durationSeconds = finalCount * 60;
+      setTimeRemaining(durationSeconds);
+      setIsTimerRunning(practiceMode === 'exam');
       setPhase('quiz');
     } finally {
       setIsGenerating(false);
@@ -463,13 +508,32 @@ const MCQPractice = () => {
     });
 
     const accuracy = questions.length > 0 ? Math.round((correctCount / questions.length) * 100) : 0;
+    
+    // UPSC Prelims Negative Marking: +2.0 for Correct, -0.66 for Wrong
+    const correctMarks = correctCount * 2.0;
+    const negativePenalty = +(incorrectCount * 0.66).toFixed(2);
+    const netMarks = Math.max(0, +(correctMarks - negativePenalty).toFixed(2));
+    const maxMarks = questions.length * 2.0;
+    const netPercentage = +( (netMarks / maxMarks) * 100 ).toFixed(1);
+    
+    let cutoffStatus = "Qualified";
+    if (netPercentage < 40) cutoffStatus = "Did Not Qualify";
+    else if (netPercentage < 48) cutoffStatus = "Borderline";
+
     const calcResults = {
       total: questions.length,
       correct: correctCount,
       incorrect: incorrectCount,
       unanswered: unansweredCount,
       accuracy,
-      score: `${correctCount}/${questions.length}`
+      score: `${correctCount}/${questions.length}`,
+      practiceMode,
+      correctMarks,
+      negativePenalty,
+      netMarks,
+      maxMarks,
+      netPercentage,
+      cutoffStatus
     };
 
     setResults(calcResults);
@@ -748,6 +812,52 @@ const MCQPractice = () => {
             </motion.div>
           )}
 
+          {/* Mode Selector: Practice vs Timed Exam Drill */}
+          <div>
+            <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">
+              2. Select Practice Mode
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setPracticeMode('practice')}
+                className={`p-4 rounded-2xl border text-left transition-all ${
+                  practiceMode === 'practice'
+                    ? 'border-[#0f2242] bg-[#0f2242]/5 shadow-md ring-2 ring-[#0f2242]/20'
+                    : 'border-gray-200 bg-gray-50 hover:border-gray-300'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 mb-1">
+                  <BookOpen size={18} className={practiceMode === 'practice' ? 'text-[#0f2242]' : 'text-gray-500'} />
+                  <span className="text-sm font-bold text-[#0f2242]">Practice Mode</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 ml-auto">Untimed</span>
+                </div>
+                <p className="text-xs text-gray-500 leading-relaxed">
+                  Self-paced preparation. Learn and review explanations without time pressure.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPracticeMode('exam')}
+                className={`p-4 rounded-2xl border text-left transition-all ${
+                  practiceMode === 'exam'
+                    ? 'border-amber-500 bg-amber-50/50 shadow-md ring-2 ring-amber-400/40'
+                    : 'border-gray-200 bg-gray-50 hover:border-gray-300'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 mb-1">
+                  <Clock size={18} className={practiceMode === 'exam' ? 'text-amber-600' : 'text-gray-500'} />
+                  <span className="text-sm font-bold text-[#0f2242]">UPSC Prelims Exam Drill</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 ml-auto">-0.66 Penalty</span>
+                </div>
+                <p className="text-xs text-gray-500 leading-relaxed">
+                  Real exam simulation. 1 min/question countdown, -0.66 negative marking, &amp; Prelims cutoff score.
+                </p>
+              </button>
+            </div>
+          </div>
+
           {/* Question Count Selection */}
           <div>
             <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">
@@ -852,6 +962,18 @@ const MCQPractice = () => {
           </div>
 
           <div className="flex items-center gap-3">
+            {practiceMode === 'exam' && (
+              <div className={`flex items-center gap-2 px-4 py-2 rounded-full font-black text-xs border ${
+                timeRemaining < 60
+                  ? 'bg-red-50 text-red-600 border-red-300 animate-pulse'
+                  : timeRemaining < 180
+                  ? 'bg-amber-50 text-amber-700 border-amber-300'
+                  : 'bg-blue-50 text-[#0f2242] border-blue-200'
+              }`}>
+                <Clock size={15} />
+                <span>Timer: {formatTime(timeRemaining)}</span>
+              </div>
+            )}
             <span className="px-4 py-2 bg-amber-50 text-amber-700 rounded-full font-bold text-xs border border-amber-200">
               Q {currentIdx + 1} of {questions.length}
             </span>
@@ -862,8 +984,9 @@ const MCQPractice = () => {
         <div className="bg-white border border-gray-100 p-4 rounded-2xl mb-6 shadow-sm">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Question Navigator</span>
-            <div className="flex items-center gap-4 text-[10px] font-bold">
+            <div className="flex items-center gap-3 text-[10px] font-bold flex-wrap">
               <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-blue-500" /> Answered ({getAnsweredCount()})</span>
+              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-purple-600" /> Review ({Object.values(markedForReview).filter(Boolean).length})</span>
               <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-gray-200" /> Unanswered ({getUnansweredCount()})</span>
             </div>
           </div>
@@ -872,19 +995,25 @@ const MCQPractice = () => {
             {questions.map((_, i) => {
               const answered = selectedAnswers[i] !== undefined;
               const isCurrent = i === currentIdx;
+              const isMarked = Boolean(markedForReview[i]);
               return (
                 <button
                   key={i}
                   onClick={() => setCurrentIdx(i)}
-                  className={`w-8 h-8 rounded-xl font-bold text-xs transition-all flex items-center justify-center ${
+                  className={`w-8 h-8 rounded-xl font-bold text-xs transition-all flex items-center justify-center relative ${
                     isCurrent
                       ? 'ring-2 ring-amber-400 bg-[#0f2242] text-white shadow-md'
+                      : isMarked
+                      ? 'bg-purple-600 text-white shadow-sm'
                       : answered
                       ? 'bg-blue-500 text-white'
                       : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
                   }`}
                 >
                   {i + 1}
+                  {isMarked && (
+                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-amber-400 rounded-full border border-white" />
+                  )}
                 </button>
               );
             })}
@@ -928,13 +1057,26 @@ const MCQPractice = () => {
           </div>
 
           {/* Footer Controls */}
-          <div className="flex justify-between items-center pt-4 border-t border-gray-100">
+          <div className="flex justify-between items-center pt-4 border-t border-gray-100 gap-2">
             <button
               onClick={() => setCurrentIdx(prev => Math.max(0, prev - 1))}
               disabled={currentIdx === 0}
-              className="px-5 py-2.5 rounded-xl border border-gray-200 text-gray-600 font-bold text-xs hover:bg-gray-50 disabled:opacity-30 flex items-center gap-1.5 transition-colors"
+              className="px-4 sm:px-5 py-2.5 rounded-xl border border-gray-200 text-gray-600 font-bold text-xs hover:bg-gray-50 disabled:opacity-30 flex items-center gap-1.5 transition-colors"
             >
               <ChevronLeft size={16} /> Previous
+            </button>
+
+            <button
+              type="button"
+              onClick={() => toggleMarkForReview(currentIdx)}
+              className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all border ${
+                markedForReview[currentIdx]
+                  ? 'bg-purple-50 text-purple-700 border-purple-300'
+                  : 'bg-gray-50 hover:bg-gray-100 text-gray-600 border-gray-200'
+              }`}
+            >
+              <Flag size={14} className={markedForReview[currentIdx] ? 'fill-purple-600 text-purple-600' : ''} />
+              <span className="hidden sm:inline">{markedForReview[currentIdx] ? 'Marked for Review' : 'Mark for Review'}</span>
             </button>
 
             {currentIdx === questions.length - 1 ? (
@@ -1017,25 +1159,54 @@ const MCQPractice = () => {
           </button>
         </div>
 
-        {/* Scorecard Banner */}
+        {/* Scorecard Banner with UPSC Prelims Cutoff & Negative Marking */}
         <div className="bg-gradient-to-br from-[#0f2242] to-[#1e3f7a] rounded-3xl p-6 md:p-8 text-white shadow-xl mb-8 flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="text-center md:text-left">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400">Scorecard Summary</span>
-            <h3 className="text-4xl font-black mt-1 mb-1">{results.accuracy}% <span className="text-base font-medium opacity-80">Accuracy</span></h3>
-            <p className="text-xs text-white/70">Score: {results.score} questions correct</p>
+            <div className="flex items-center gap-2 justify-center md:justify-start mb-1">
+              <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400">
+                {results.practiceMode === 'exam' ? '⚡ UPSC Prelims Exam Drill' : 'Scorecard Summary'}
+              </span>
+              {results.cutoffStatus && (
+                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                  results.cutoffStatus === 'Qualified'
+                    ? 'bg-green-500/20 text-green-300 border border-green-500/40'
+                    : results.cutoffStatus === 'Borderline'
+                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                    : 'bg-red-500/20 text-red-300 border border-red-500/40'
+                }`}>
+                  {results.cutoffStatus}
+                </span>
+              )}
+            </div>
+
+            {results.practiceMode === 'exam' ? (
+              <>
+                <h3 className="text-4xl font-black mt-1 mb-1">
+                  {results.netMarks} <span className="text-lg font-semibold text-white/70">/ {results.maxMarks} Marks</span>
+                </h3>
+                <p className="text-xs text-white/80">
+                  +{results.correctMarks} (Correct) | -{results.negativePenalty} (Wrong penalty @ 0.66) • {results.netPercentage}% Net
+                </p>
+              </>
+            ) : (
+              <>
+                <h3 className="text-4xl font-black mt-1 mb-1">{results.accuracy}% <span className="text-base font-medium opacity-80">Accuracy</span></h3>
+                <p className="text-xs text-white/70">Score: {results.score} questions correct</p>
+              </>
+            )}
           </div>
 
-          <div className="grid grid-cols-3 gap-4 text-center w-full md:w-auto">
+          <div className="grid grid-cols-3 gap-3 sm:gap-4 text-center w-full md:w-auto">
             <div className="bg-white/10 p-3 rounded-2xl">
-              <p className="text-[10px] font-bold uppercase text-white/60">Correct</p>
-              <p className="text-xl font-black text-green-400">{results.correct}</p>
+              <p className="text-[10px] font-bold uppercase text-white/60">Correct (+2.0)</p>
+              <p className="text-xl font-black text-green-400">+{results.correct}</p>
             </div>
             <div className="bg-white/10 p-3 rounded-2xl">
-              <p className="text-[10px] font-bold uppercase text-white/60">Incorrect</p>
-              <p className="text-xl font-black text-red-400">{results.incorrect}</p>
+              <p className="text-[10px] font-bold uppercase text-white/60">Wrong (-0.66)</p>
+              <p className="text-xl font-black text-red-400">-{results.incorrect}</p>
             </div>
             <div className="bg-white/10 p-3 rounded-2xl">
-              <p className="text-[10px] font-bold uppercase text-white/60">Unanswered</p>
+              <p className="text-[10px] font-bold uppercase text-white/60">Skipped (0.0)</p>
               <p className="text-xl font-black text-amber-400">{results.unanswered}</p>
             </div>
           </div>

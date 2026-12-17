@@ -40,7 +40,7 @@ def get_qdrant_client() -> QdrantClient:
     global _qdrant_client
     if _qdrant_client is None:
         logger.info(f"Connecting to Qdrant at {QDRANT_HOST}:{QDRANT_PORT} …")
-        _qdrant_client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT)
+        _qdrant_client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT, check_compatibility=False)
         logger.info("Qdrant client connected ✓")
     return _qdrant_client
 
@@ -74,6 +74,21 @@ def ensure_collections():
         logger.warning(
             f"Could not initialize Qdrant collections (is Qdrant running?): {exc}"
         )
+
+
+def get_all_collection_names() -> list[str]:
+    """Return all configured Qdrant collection names (built-in + dynamic from DB)."""
+    collections = list(QDRANT_COLLECTION_MAP.values())
+    try:
+        from app.database.session import SessionLocal
+        from app.database.classification_models import Classification
+        with SessionLocal() as db:
+            for c in db.query(Classification).all():
+                if c.collection_name and c.collection_name not in collections:
+                    collections.append(c.collection_name)
+    except Exception:
+        pass
+    return collections
 
 
 def resolve_collection_name(classification: str) -> str:
@@ -193,12 +208,12 @@ def delete_document_vectors(
 
     Args:
         file_id:        UUID of the document record.
-        classification: 'History' or 'Anthropology' — determines which collection to target.
+        classification: Built-in or dynamically registered classification name.
 
     Returns:
         (success: bool, deleted_count: int, error_message: str | None)
     """
-    collection_name = QDRANT_COLLECTION_MAP.get(classification)
+    collection_name = resolve_collection_name(classification)
     if not collection_name:
         error_msg = f"No Qdrant collection mapped for classification '{classification}'"
         logger.error(f"[{file_id}] {error_msg}")

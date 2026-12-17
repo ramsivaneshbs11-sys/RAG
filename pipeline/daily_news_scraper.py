@@ -16,7 +16,11 @@ MONGODB_URI = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
 DATABASE_NAME = "upsc_chatbot"
 COLLECTION_NAME = "current_affairs"
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-JSON_DB_PATH = "backend/data/daily_news.json"
+_PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+JSON_DB_PATH = os.environ.get(
+    "DAILY_NEWS_JSON_PATH",
+    os.path.join(_PROJECT_ROOT, "data", "daily_news.json"),
+)
 RETENTION_DAYS = 5
 
 client = OpenAI(api_key=OPENAI_API_KEY)

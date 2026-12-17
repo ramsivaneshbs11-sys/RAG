@@ -1,52 +1,67 @@
 """
 app/main.py
 ────────────
-FastAPI application entry point.
+Standalone FastAPI REST & SSE application entry point.
 
 Start server:
     uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 Interactive docs:
     http://localhost:8000/docs
+    http://localhost:8000/redoc
 """
+import asyncio
+from contextlib import asynccontextmanager
+from datetime import datetime
 import logging
-import sys
+import os
 from pathlib import Path
+import sys
 
 # ── Ensure workspace root is on sys.path ───────────────────────────────────
-_WORKSPACE_ROOT = Path(__file__).resolve().parent.parent  # daily/
+_WORKSPACE_ROOT = Path(__file__).resolve().parent.parent
 if str(_WORKSPACE_ROOT) not in sys.path:
     sys.path.insert(0, str(_WORKSPACE_ROOT))
 
 # Disable HuggingFace symlinks on Windows (required for Docling models)
-import os
 os.environ["HF_HUB_DISABLE_SYMLINKS"] = "1"
 
-from fastapi import FastAPI, Response
-from fastapi.openapi.utils import get_openapi
-from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from contextlib import asynccontextmanager
+from fastapi.openapi.utils import get_openapi
+from fastapi.responses import JSONResponse
+import sqlalchemy as sa
 
-from app.database.session import engine, Base
-from app.database import classification_models  # noqa: F401 — registers Classification table with Base
-from app.api.routes import documents
-from app.api.routes import extract_page as extract_page_v2
-from app.api.routes import query as query_route
-from app.api.routes import classifications as classification_route  # dynamic classification management
-from app.api.routes import query_stream as query_stream_route       # SSE streaming endpoint
-from app.api.routes import news as news_route                       # Daily news endpoints
-from app.api.routes import mcq as mcq_route                         # MCQ practice endpoints
-from app.api.routes import admin as admin_route                     # Admin cache & storage endpoints
-from app.services.qdrant_service import ensure_collections
+from app.core.auth import is_auth_enabled, verify_api_key
 from app.core.config import (
+    API_TITLE,
+    API_VERSION,
+    CORS_ALLOW_CREDENTIALS,
+    CORS_ORIGINS,
+    ENABLE_NEWS_SCHEDULER,
+    GEMINI_API_KEY,
+    GROQ_API_KEY,
+    PRELOAD_MODELS,
+    QDRANT_HOST,
+    QDRANT_PORT,
     RESPONSE_CACHE_ENABLED,
-    RESPONSE_CACHE_TTL_SECONDS,
     RESPONSE_CACHE_MAXSIZE,
     RESPONSE_CACHE_SQLITE_PATH,
+    RESPONSE_CACHE_TTL_SECONDS,
 )
-
+from app.database import classification_models  # noqa: F401 — registers Classification table with Base
+from app.database.session import Base, engine
+from app.api.routes import admin as admin_route
+from app.api.routes import classifications as classification_route
+from app.api.routes import documents
+from app.api.routes import extract_page as extract_page_v2
+from app.api.routes import mains_evaluator as mains_route
+from app.api.routes import mcq as mcq_route
+from app.api.routes import news as news_route
+from app.api.routes import query as query_route
+from app.api.routes import query_stream as query_stream_route
+from app.api.routes import sessions as sessions_route
+from app.services.qdrant_service import ensure_collections, get_qdrant_client
 
 # ── Logging ───────────────────────────────────────────────────────────────
 logging.basicConfig(
@@ -56,163 +71,148 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-# ── Lifespan: create tables + Qdrant collections on startup ───────────────
+# ── Lifespan: tables + Qdrant + models + cache + optional scheduler ───────
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Starting up — creating database tables if needed …")
+    logger.info("Starting up standalone UPSC RAG API — creating database tables if needed …")
     Base.metadata.create_all(bind=engine)
     logger.info("Database tables ready ✓")
 
     logger.info("Verifying Qdrant collections …")
     ensure_collections()
 
-    # ── Pre-load the reranker model so first user request has no cold-start ──
-    logger.info("Pre-loading cross-encoder reranker model …")
-    from app.retrieval.reranker import preload_reranker
-    preload_reranker()
+    if PRELOAD_MODELS:
+        logger.info("Pre-loading cross-encoder reranker …")
+        from app.retrieval.reranker import preload_reranker
+        preload_reranker()
 
-    # ── Pre-load the BGE embedding model so first search request has no cold-start ──
-    logger.info("Pre-loading BGE embedding model …")
-    from app.services.embedding_service import _get_model as preload_embedding
-    preload_embedding()
+        logger.info("Pre-loading BGE embedding model …")
+        from app.services.embedding_service import _get_model as preload_embedding
+        preload_embedding()
+    else:
+        logger.info("PRELOAD_MODELS=false — skipping eager model loading.")
 
     # ── Initialise response cache ─────────────────────────────────────────
     from app.retrieval.response_cache import init_cache as init_response_cache
     init_response_cache(
-        db_path     = RESPONSE_CACHE_SQLITE_PATH,
-        ttl_seconds = RESPONSE_CACHE_TTL_SECONDS,
-        max_entries = RESPONSE_CACHE_MAXSIZE,
-        enabled     = RESPONSE_CACHE_ENABLED,
+        db_path=RESPONSE_CACHE_SQLITE_PATH,
+        ttl_seconds=RESPONSE_CACHE_TTL_SECONDS,
+        max_entries=RESPONSE_CACHE_MAXSIZE,
+        enabled=RESPONSE_CACHE_ENABLED,
     )
     logger.info(
         f"Response cache ready ✔ "
         f"(enabled={RESPONSE_CACHE_ENABLED}, ttl={RESPONSE_CACHE_TTL_SECONDS}s)"
     )
 
-    # ── Start Daily News Scraper Scheduler & Startup Auto-Catchup ───────────
-    from apscheduler.schedulers.asyncio import AsyncIOScheduler
-    from app.services.news_scraper_service import sync_all_daily_news   # ← dual sync: Qdrant + daily_news.json
-    from app.api.routes.news import _load_db
+    scheduler = None
+    catchup_task = None
 
-    import sys
-    import asyncio
-    from datetime import datetime
-    from pathlib import Path as _Path
-    _pipeline_dir = str(_Path(__file__).resolve().parent.parent / "pipeline")
-    if _pipeline_dir not in sys.path:
-        sys.path.insert(0, _pipeline_dir)
+    if ENABLE_NEWS_SCHEDULER:
+        from apscheduler.schedulers.asyncio import AsyncIOScheduler
+        from app.api.routes.news import _load_db
+        from app.services.news_scraper_service import sync_all_daily_news
 
-    # 1. Startup Catch-up: Check if today's news is missing. If so, run background sync.
-    async def _startup_news_catchup():
-        try:
-            today_str = datetime.now().strftime("%Y-%m-%d")
-            db = _load_db()
-            if today_str not in db:
-                logger.info(f"DailyNewsSync: Today's news ({today_str}) not found on startup. Triggering background sync...")
-                # Offload blocking sync to worker thread so server startup remains instant
-                loop = asyncio.get_running_loop()
-                await loop.run_in_executor(None, sync_all_daily_news)
-                logger.info(f"DailyNewsSync: Startup background sync for {today_str} completed ✓")
-            else:
-                logger.info(f"DailyNewsSync: Today's news ({today_str}) already present in database ✓")
-        except Exception as exc:
-            logger.warning(f"DailyNewsSync: Startup news catch-up error: {exc}")
+        pipeline_dir = str(_WORKSPACE_ROOT / "pipeline")
+        if pipeline_dir not in sys.path:
+            sys.path.insert(0, pipeline_dir)
 
-    asyncio.create_task(_startup_news_catchup())
+        async def _startup_news_catchup():
+            try:
+                today_str = datetime.now().strftime("%Y-%m-%d")
+                db = _load_db()
+                if today_str not in db:
+                    logger.info(
+                        f"DailyNewsSync: Today's news ({today_str}) not found on startup. "
+                        "Triggering background sync..."
+                    )
+                    loop = asyncio.get_running_loop()
+                    await loop.run_in_executor(None, sync_all_daily_news)
+                    logger.info(f"DailyNewsSync: Startup background sync for {today_str} completed ✓")
+                else:
+                    logger.info(f"DailyNewsSync: Today's news ({today_str}) already present ✓")
+            except Exception as exc:
+                logger.warning(f"DailyNewsSync: Startup news catch-up error: {exc}")
 
-    # 2. Automated Multi-Slot Schedule: Runs at 06:00, 09:00, 12:00, 15:00, 18:00, 21:00
-    scheduler = AsyncIOScheduler()
-    scheduler.add_job(
-        sync_all_daily_news,
-        "cron",
-        hour="6,9,12,15,18,21",
-        minute=0,
-        id="daily_news_scraper",
-        replace_existing=True,
-    )
-    scheduler.start()
+        catchup_task = asyncio.create_task(_startup_news_catchup())
+
+        scheduler = AsyncIOScheduler()
+        scheduler.add_job(
+            sync_all_daily_news,
+            "cron",
+            hour="6,9,12,15,18,21",
+            minute=0,
+            id="daily_news_scraper",
+            replace_existing=True,
+        )
+        scheduler.start()
+        logger.info(
+            "Daily news scraper scheduled for automated runs at 06:00, 09:00, 12:00, 15:00, 18:00, 21:00 daily ✓"
+        )
+    else:
+        logger.info("ENABLE_NEWS_SCHEDULER=false — background news scheduler disabled.")
+
     logger.info(
-        "Daily news scraper scheduled for automated runs at 06:00, 09:00, 12:00, 15:00, 18:00, 21:00 daily ✓"
+        f"Standalone API ready ✓ (auth_enabled={is_auth_enabled()}, cors_origins={CORS_ORIGINS})"
     )
 
     yield
-    try:
-        scheduler.shutdown(wait=False)
-    except Exception:
-        pass
+
+    if catchup_task and not catchup_task.done():
+        catchup_task.cancel()
+    if scheduler is not None:
+        try:
+            scheduler.shutdown(wait=False)
+        except Exception:
+            pass
     logger.info("Shutting down …")
-
-
 
 
 # ── FastAPI app ───────────────────────────────────────────────────────────
 app = FastAPI(
-    title="UPSC RAG — Document Ingestion & Retrieval API",
+    title=API_TITLE,
     description=(
-        "## Ingestion Endpoints\n\n"
-        "### v1 — Docling Extractor (digital PDFs)\n"
-        "- `POST /api/v1/documents` — Upload **one or more** PDF files\n"
-        "- `POST /api/v1/documents/folder` — Ingest all PDFs from a **server-side folder path**\n\n"
-        "### v2 — Gemini 2.5 Flash Extractor (all PDFs)\n"
-        "- `POST /api/v2/documents` — Upload **one or more** PDF files\n"
-        "- `POST /api/v2/documents/folder` — Ingest all PDFs from a **server-side folder path**\n\n"
-        "**Pipeline per file:** Validate → Save → Register (PostgreSQL) → Extract → "
-        "Preprocess + Chunk → Embed (BGE) → Qdrant upsert\n\n"
-        "---\n\n"
-        "## Retrieval Endpoint\n\n"
-        "- `POST /api/v1/query` — Intelligent retrieval layer\n\n"
-        "**Pipeline:** Classify (Gemini Flash) → Route (High/Medium/Low confidence) → "
-        "Vector Search (Qdrant) or Web Search (DuckDuckGo) → Rerank (MiniLM) → Top-K chunks"
+        "Standalone REST & SSE API service for UPSC RAG ingestion, retrieval, "
+        "conversation sessions, daily news, MCQ practice, and Mains evaluation.\n\n"
+        "## Authentication\n"
+        "When `API_KEYS` (or `API_KEY`) is configured in `.env`, pass either:\n"
+        "- `X-API-Key: <your-key>`\n"
+        "- `Authorization: Bearer <your-key>`\n\n"
+        "## Core Endpoints\n"
+        "- `POST /api/v1/query` & `POST /api/v1/query/stream` — Grounded RAG Q&A (JSON & SSE)\n"
+        "- `GET/DELETE /api/v1/sessions` — Conversation session history management\n"
+        "- `POST /api/v1/documents` (Docling) & `POST /api/v2/documents` (Gemini VLM) — PDF ingestion\n"
+        "- `GET/POST/DELETE /api/v1/classifications` — Dynamic subject collections\n"
+        "- `GET/POST /api/v1/daily-news` — Daily current affairs feed & scraper\n"
+        "- `POST /api/v1/mcq/*` & `POST /api/v1/mains/evaluate` — Practice & answer evaluation\n"
+        "- `GET/DELETE /api/v1/admin/*` — Cache, storage stats, and RAGAS benchmarks\n"
     ),
-    version="3.0.0",
+    version=API_VERSION,
     lifespan=lifespan,
 )
 
 # ── CORS Middleware ──────────────────────────────────────────────────────────
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=CORS_ALLOW_CREDENTIALS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# ── Frontend dist path ───────────────────────────────────────────────────────
-_DIST_DIR = _WORKSPACE_ROOT / "frontend" / "dist"
-_ASSETS_DIR = _DIST_DIR / "assets"
-
-# ── Mount compiled static assets (JS / CSS bundles from `npm run build`) ─────
-# Only mounted when dist exists — safe to run without building frontend first.
-if _ASSETS_DIR.exists():
-    app.mount("/assets", StaticFiles(directory=str(_ASSETS_DIR)), name="static-assets")
-    logger.info(f"Serving compiled frontend assets from: {_ASSETS_DIR}")
-else:
-    logger.warning(
-        "frontend/dist/assets not found — UI will not be served. "
-        "Run `npm run build` inside the frontend/ directory to enable the React UI."
-    )
-
-# ── Favicon ───────────────────────────────────────────────────────────────────
-@app.get("/favicon.ico", include_in_schema=False)
-def favicon():
-    """Handles browser favicon requests — serves from dist if available."""
-    favicon_path = _DIST_DIR / "favicon.ico"
-    if favicon_path.exists():
-        return FileResponse(str(favicon_path))
-    return Response(status_code=204)
 
 # ── Dynamic OpenAPI Fix for Swagger UI File Uploads ──────────────────────────
 def custom_openapi():
     if app.openapi_schema:
         return app.openapi_schema
-    
+
     openapi_schema = get_openapi(
         title=app.title,
         version=app.version,
         description=app.description,
         routes=app.routes,
     )
-    
+
     # Recursively find application/octet-stream properties and change to format: binary
     def fix_binary_format(d):
         if isinstance(d, dict):
@@ -229,59 +229,102 @@ def custom_openapi():
     app.openapi_schema = openapi_schema
     return app.openapi_schema
 
+
 app.openapi = custom_openapi
 
-# ── Routers ───────────────────────────────────────────────────────────────
-# Ingestion
-app.include_router(documents.router)
-app.include_router(extract_page_v2.router)
-# Retrieval
-app.include_router(query_route.router)
-app.include_router(query_stream_route.router)   # SSE streaming variant
-# Classification Management
-app.include_router(classification_route.router)
-# Daily News & MCQ (merged from ram_chatbot-main)
-app.include_router(news_route.router)
-app.include_router(mcq_route.router)
-# Admin — Cache & Storage Management
-app.include_router(admin_route.router)
+# ── Routers (all protected by optional API key auth) ──────────────────────
+_auth_deps = [Depends(verify_api_key)]
+
+app.include_router(documents.router, dependencies=_auth_deps)
+app.include_router(extract_page_v2.router, dependencies=_auth_deps)
+app.include_router(query_route.router, dependencies=_auth_deps)
+app.include_router(query_stream_route.router, dependencies=_auth_deps)
+app.include_router(sessions_route.router, dependencies=_auth_deps)
+app.include_router(classification_route.router, dependencies=_auth_deps)
+app.include_router(news_route.router, dependencies=_auth_deps)
+app.include_router(mcq_route.router, dependencies=_auth_deps)
+app.include_router(mains_route.router, dependencies=_auth_deps)
+app.include_router(admin_route.router, dependencies=_auth_deps)
 
 
-# ── Health check ──────────────────────────────────────────────────────────
-@app.get("/health", tags=["health"])
+# ── Root Discovery & Health Endpoints (public) ────────────────────────────
+
+@app.get("/", tags=["health"], summary="API service discovery")
+def root_info():
+    """Return standalone API metadata, docs URLs, and available endpoint prefixes."""
+    return {
+        "service": API_TITLE,
+        "version": API_VERSION,
+        "status": "running",
+        "auth_enabled": is_auth_enabled(),
+        "docs_url": "/docs",
+        "redoc_url": "/redoc",
+        "openapi_url": "/openapi.json",
+        "health_url": "/health",
+        "readiness_url": "/health/ready",
+        "endpoints": {
+            "query": "/api/v1/query",
+            "query_stream": "/api/v1/query/stream",
+            "sessions": "/api/v1/sessions",
+            "documents_v1": "/api/v1/documents",
+            "documents_v2": "/api/v2/documents",
+            "classifications": "/api/v1/classifications",
+            "daily_news": "/api/v1/daily-news",
+            "mcq": "/api/v1/mcq",
+            "mains_evaluate": "/api/v1/mains/evaluate",
+            "admin": "/api/v1/admin",
+        },
+    }
+
+
+@app.get("/health", tags=["health"], summary="Liveness check")
 def health_check():
-    return {"status": "ok"}
+    """Lightweight liveness check for load balancers and container orchestrators."""
+    return {"status": "ok", "service": API_TITLE, "version": API_VERSION}
 
 
-# ── SPA Catch-All: serves React index.html for all non-API browser routes ─────
-# This MUST be registered LAST so API routes always take priority.
-# Handles React Router paths like /home, /chat, /news, /admin etc.
-@app.get("/{full_path:path}", include_in_schema=False)
-async def serve_spa(full_path: str):
+@app.get("/health/ready", tags=["health"], summary="Readiness check (DB + Qdrant + LLMs)")
+def readiness_check():
     """
-    Catch-all route that serves the React SPA.
-
-    Priority logic:
-      1. If the path maps to a real static file inside dist/ (e.g. robots.txt), serve it.
-      2. Otherwise fall back to index.html so React Router handles the path client-side.
-      3. If dist/ does not exist yet (dev mode without a build), return a JSON hint.
+    Verify backing dependencies (Database and Qdrant) and report configuration readiness.
+    Returns HTTP 200 when ready, or HTTP 503 if a core store is unavailable.
     """
-    if not _DIST_DIR.exists():
-        return JSONResponse(
-            status_code=503,
-            content={
-                "detail": (
-                    "React UI not built yet. "
-                    "Run `npm run build` inside the frontend/ directory, "
-                    "then restart the server."
-                )
-            },
-        )
+    db_status: dict[str, str] = {"backend": engine.dialect.name}
+    db_ok = False
+    try:
+        with engine.connect() as conn:
+            conn.execute(sa.text("SELECT 1"))
+        db_status["status"] = "connected"
+        db_ok = True
+    except Exception as exc:
+        db_status["status"] = "error"
+        db_status["error"] = str(exc)
 
-    # Serve actual files (e.g. robots.txt, manifest.json) if they exist in dist root
-    candidate = _DIST_DIR / full_path
-    if candidate.exists() and candidate.is_file():
-        return FileResponse(str(candidate))
+    qdrant_status: dict[str, object] = {"host": QDRANT_HOST, "port": QDRANT_PORT}
+    qdrant_ok = False
+    try:
+        client = get_qdrant_client()
+        cols = [c.name for c in client.get_collections().collections]
+        qdrant_status["status"] = "connected"
+        qdrant_status["collections"] = cols
+        qdrant_ok = True
+    except Exception as exc:
+        qdrant_status["status"] = "error"
+        qdrant_status["error"] = str(exc)
 
-    # For everything else (React routes) → return index.html
-    return FileResponse(str(_DIST_DIR / "index.html"))
+    ready = db_ok and qdrant_ok
+    payload = {
+        "status": "ready" if ready else "degraded",
+        "service": API_TITLE,
+        "version": API_VERSION,
+        "auth_enabled": is_auth_enabled(),
+        "dependencies": {
+            "database": db_status,
+            "qdrant": qdrant_status,
+        },
+        "providers": {
+            "groq_configured": bool(GROQ_API_KEY and GROQ_API_KEY.strip()),
+            "gemini_configured": bool(GEMINI_API_KEY and GEMINI_API_KEY.strip()),
+        },
+    }
+    return JSONResponse(status_code=200 if ready else 503, content=payload)

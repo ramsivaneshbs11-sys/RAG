@@ -13,13 +13,12 @@ log = logging.getLogger(__name__)
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-# Canonical path: .../RAG-main/ram_chatbot-main/backend/data/daily_news.json
-# pipeline/ is 2 levels down from repo root (RAG-main/RAG-main/pipeline/ → RAG-main/)
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
-_REPO_ROOT = os.path.normpath(os.path.join(_THIS_DIR, "..", ".."))    # RAG-main/ (outer)
-_PRIMARY   = os.path.join(_REPO_ROOT, "ram_chatbot-main", "backend", "data", "daily_news.json")
-_FALLBACK  = os.path.normpath(os.path.join(_THIS_DIR, "..", "backend", "data", "daily_news.json"))
-JSON_DB_PATH = _PRIMARY if os.path.exists(os.path.dirname(_PRIMARY)) else _FALLBACK
+_PROJECT_ROOT = os.path.normpath(os.path.join(_THIS_DIR, ".."))
+JSON_DB_PATH = os.environ.get(
+    "DAILY_NEWS_JSON_PATH",
+    os.path.join(_PROJECT_ROOT, "data", "daily_news.json"),
+)
 RETENTION_DAYS = 5
 
 

@@ -15,6 +15,7 @@ const TABS = [
   '📁 Manage Ingested Documents',
   '📚 Syllabus & Classifications',
   '🗄️ Cache & Storage',
+  '🎯 RAGAS Benchmark',
 ];
 
 // ── Engine configs ─────────────────────────────────────────────────────────────
@@ -92,6 +93,9 @@ const AdminPanel = ({ initialTab = 0 }) => {
       </div>
       <div className={activeTab === 4 ? "block" : "hidden"}>
         <CacheStorageTab />
+      </div>
+      <div className={activeTab === 5 ? "block" : "hidden"}>
+        <RagasBenchmarkTab />
       </div>
     </div>
   );
@@ -1431,5 +1435,252 @@ const CacheStorageTab = () => {
     </div>
   );
 };
+
+
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// TAB 6: RAGAS AUTOMATED BENCHMARK SUITE
+// ═══════════════════════════════════════════════════════════════════════════════
+const RagasBenchmarkTab = () => {
+  const [benchmarkData, setBenchmarkData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [running, setRunning] = useState(false);
+  const [sampleSize, setSampleSize] = useState(5);
+  const [expandedRow, setExpandedRow] = useState(null);
+  const [searchFilter, setSearchFilter] = useState('');
+
+  const fetchLatest = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/v1/admin/benchmark/latest');
+      if (res.ok) {
+        const data = await res.json();
+        if (data.status !== 'NOT_RUN') {
+          setBenchmarkData(data);
+        }
+      }
+    } catch (e) {
+      console.error('Failed to load benchmark results:', e);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchLatest();
+  }, [fetchLatest]);
+
+  const handleRunBenchmark = async () => {
+    setRunning(true);
+    try {
+      const res = await fetch('/api/v1/admin/benchmark/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sample_size: sampleSize > 0 ? sampleSize : null })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setBenchmarkData(data);
+      }
+    } catch (e) {
+      console.error('Benchmark execution error:', e);
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const m = benchmarkData?.metrics;
+
+  const filteredResults = (benchmarkData?.test_results || []).filter(r => 
+    !searchFilter ||
+    r.query.toLowerCase().includes(searchFilter.toLowerCase()) ||
+    r.category.toLowerCase().includes(searchFilter.toLowerCase()) ||
+    r.id.toLowerCase().includes(searchFilter.toLowerCase())
+  );
+
+  return (
+    <div className="space-y-6 pb-20">
+      {/* Top Action Header */}
+      <div className="bg-white border border-gray-200 rounded-3xl p-6 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <span className="text-xl">🎯</span>
+            <h3 className="text-base font-black text-[#0f2242]">RAGAS Evaluation &amp; Hallucination Benchmark</h3>
+          </div>
+          <p className="text-xs text-gray-400">
+            Automated mathematical assessment of Faithfulness, Answer Relevance, Context Precision, and Recall.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3 w-full md:w-auto">
+          <select
+            value={sampleSize}
+            onChange={e => setSampleSize(Number(e.target.value))}
+            disabled={running}
+            className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-[#0f2242] outline-none"
+          >
+            <option value={4}>Quick Test (4 Qs)</option>
+            <option value={8}>Standard (8 Qs)</option>
+            <option value={17}>Full Suite (All 17 Qs)</option>
+          </select>
+
+          <button
+            onClick={handleRunBenchmark}
+            disabled={running}
+            className="flex-1 md:flex-none flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-[#0f2242] to-[#1e3f7a] hover:from-[#132c54] hover:to-[#254b8c] text-white font-black rounded-xl text-xs shadow-md transition-all disabled:opacity-50"
+          >
+            {running ? (
+              <>
+                <Loader2 size={14} className="animate-spin" />
+                <span>Running Benchmark...</span>
+              </>
+            ) : (
+              <>
+                <Play size={14} className="fill-amber-400 text-amber-400" />
+                <span>Run Benchmark Suite</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {loading && !benchmarkData ? (
+        <div className="p-12 text-center text-gray-400 text-xs flex items-center justify-center gap-2">
+          <Loader2 size={16} className="animate-spin" /> Loading benchmark records...
+        </div>
+      ) : !benchmarkData ? (
+        <div className="bg-white border border-dashed border-gray-200 rounded-3xl p-12 text-center space-y-3">
+          <span className="text-3xl">📊</span>
+          <h4 className="text-sm font-bold text-[#0f2242]">No Benchmark Run Recorded Yet</h4>
+          <p className="text-xs text-gray-400 max-w-sm mx-auto">
+            Click "Run Benchmark Suite" above to evaluate your RAG pipeline against standard UPSC Prelims, Mains, and Mentorship test cases.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {/* Main Scorecard Banner */}
+          <div className="bg-gradient-to-br from-[#0f2242] to-[#1e3f7a] rounded-3xl p-6 md:p-8 text-white shadow-xl flex flex-col md:flex-row items-center justify-between gap-6">
+            <div className="text-center md:text-left">
+              <div className="flex items-center gap-2 justify-center md:justify-start mb-1">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400">
+                  Overall RAGAS Score
+                </span>
+                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                  benchmarkData.status === 'PASS'
+                    ? 'bg-green-500/20 text-green-300 border border-green-500/40'
+                    : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                }`}>
+                  {benchmarkData.status}
+                </span>
+              </div>
+              <h3 className="text-4xl font-black mt-1 mb-1">
+                {benchmarkData.overall_ragas_score} <span className="text-lg font-semibold text-white/70">/ 1.000</span>
+              </h3>
+              <p className="text-xs text-white/70">
+                Tested across {benchmarkData.total_test_cases} curated UPSC queries • Avg latency: {m.avg_latency_ms} ms
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center w-full md:w-auto">
+              <div className="bg-white/10 p-3 rounded-2xl">
+                <p className="text-[9px] font-bold uppercase text-white/60">Faithfulness</p>
+                <p className="text-lg font-black text-green-400">{(m.faithfulness * 100).toFixed(1)}%</p>
+              </div>
+              <div className="bg-white/10 p-3 rounded-2xl">
+                <p className="text-[9px] font-bold uppercase text-white/60">Relevance</p>
+                <p className="text-lg font-black text-amber-400">{(m.answer_relevance * 100).toFixed(1)}%</p>
+              </div>
+              <div className="bg-white/10 p-3 rounded-2xl">
+                <p className="text-[9px] font-bold uppercase text-white/60">Precision</p>
+                <p className="text-lg font-black text-blue-400">{(m.context_precision * 100).toFixed(1)}%</p>
+              </div>
+              <div className="bg-white/10 p-3 rounded-2xl">
+                <p className="text-[9px] font-bold uppercase text-white/60">Recall</p>
+                <p className="text-lg font-black text-purple-400">{(m.context_recall * 100).toFixed(1)}%</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Test Cases Table */}
+          <div className="bg-white border border-gray-200 rounded-3xl overflow-hidden shadow-sm">
+            <div className="p-5 border-b border-gray-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <h4 className="text-sm font-black text-[#0f2242]">Individual Test Case Breakdown</h4>
+                <p className="text-[11px] text-gray-400">Click any row to inspect generated response, citations, and latency stages.</p>
+              </div>
+
+              <div className="relative w-full sm:w-64">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input
+                  type="text"
+                  placeholder="Filter test cases..."
+                  value={searchFilter}
+                  onChange={e => setSearchFilter(e.target.value)}
+                  className="w-full pl-9 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-medium outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-gray-50 border-b border-gray-100 text-gray-500 uppercase text-[10px] font-bold">
+                  <tr>
+                    <th className="py-3 px-4">Case ID</th>
+                    <th className="py-3 px-4">Subject</th>
+                    <th className="py-3 px-4">Query</th>
+                    <th className="py-3 px-4 text-center">Faithful</th>
+                    <th className="py-3 px-4 text-center">Relevance</th>
+                    <th className="py-3 px-4 text-center">Precision</th>
+                    <th className="py-3 px-4 text-right">Latency</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {filteredResults.map((r, idx) => {
+                    const isExpanded = expandedRow === r.id;
+                    return (
+                      <React.Fragment key={r.id || idx}>
+                        <tr
+                          onClick={() => setExpandedRow(isExpanded ? null : r.id)}
+                          className="hover:bg-gray-50/80 cursor-pointer transition-colors"
+                        >
+                          <td className="py-3 px-4 font-mono font-bold text-gray-600">{r.id}</td>
+                          <td className="py-3 px-4 font-bold text-gray-800">{r.category}</td>
+                          <td className="py-3 px-4 max-w-xs truncate font-medium text-gray-700">{r.query}</td>
+                          <td className="py-3 px-4 text-center font-bold text-green-600">{(r.faithfulness * 100).toFixed(0)}%</td>
+                          <td className="py-3 px-4 text-center font-bold text-amber-600">{(r.answer_relevance * 100).toFixed(0)}%</td>
+                          <td className="py-3 px-4 text-center font-bold text-blue-600">{(r.context_precision * 100).toFixed(0)}%</td>
+                          <td className="py-3 px-4 text-right font-mono text-gray-500">{r.total_latency_ms}ms</td>
+                        </tr>
+                        {isExpanded && (
+                          <tr className="bg-gray-50/60 border-y border-amber-100">
+                            <td colSpan={7} className="p-4 space-y-2">
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div className="p-3 bg-white border border-gray-200 rounded-xl space-y-1">
+                                  <p className="text-[10px] font-bold text-gray-400 uppercase">Routing &amp; Retrieved Context</p>
+                                  <p className="text-xs"><strong>Intent:</strong> {r.actual_intent} ({r.rag_bypassed ? 'Bypassed RAG' : 'Executed RAG'})</p>
+                                  <p className="text-xs"><strong>Chunks:</strong> {r.chunks_retrieved} retrieved | {r.citations_count} cited</p>
+                                  <p className="text-xs font-mono text-gray-500">Latency: Intent {r.intent_latency_ms}ms | Retrieval {r.retrieval_latency_ms}ms | Gen {r.generation_latency_ms}ms</p>
+                                </div>
+                                <div className="p-3 bg-white border border-gray-200 rounded-xl space-y-1">
+                                  <p className="text-[10px] font-bold text-gray-400 uppercase">Generated Answer Preview</p>
+                                  <p className="text-xs text-gray-700 leading-relaxed italic">{r.answer_preview}</p>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 
 export default AdminPanel;

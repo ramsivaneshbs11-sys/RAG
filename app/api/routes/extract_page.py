@@ -20,7 +20,7 @@ from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException, s
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.core.config import ALLOWED_CLASSIFICATIONS
+from app.core.config import get_all_allowed_classifications
 from app.database.session import get_db
 from app.services.page_extraction_service import run_gemini_extraction
 from extraction.gemini_client import GEMINI_MODEL as _EXTRACTION_MODEL
@@ -66,12 +66,13 @@ async def ingest_files_gemini(
     → Preprocess → Embed → Qdrant upsert
     """
     # ── Validate classification ───────────────────────────────────────────────
-    if classification not in ALLOWED_CLASSIFICATIONS:
+    allowed = get_all_allowed_classifications(db)
+    if classification not in allowed:
         raise HTTPException(
             status_code=400,
             detail=(
                 f"Invalid classification '{classification}'. "
-                f"Allowed: {ALLOWED_CLASSIFICATIONS}"
+                f"Allowed: {allowed}"
             ),
         )
 
@@ -133,12 +134,13 @@ def ingest_folder_gemini(
     → Preprocess → Embed → Qdrant upsert
     """
     # ── Validate classification ───────────────────────────────────────────────
-    if body.classification not in ALLOWED_CLASSIFICATIONS:
+    allowed = get_all_allowed_classifications(db)
+    if body.classification not in allowed:
         raise HTTPException(
             status_code=400,
             detail=(
                 f"Invalid classification '{body.classification}'. "
-                f"Allowed: {ALLOWED_CLASSIFICATIONS}"
+                f"Allowed: {allowed}"
             ),
         )
 

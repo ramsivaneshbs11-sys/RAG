@@ -50,11 +50,6 @@ engine = _create_resilient_engine()
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
-# ── Declarative Base ───────────────────────────────────────────────────────
-class Base(DeclarativeBase):
-    pass
-
-
 # ── FastAPI dependency ─────────────────────────────────────────────────────
 def get_db():
     """Yield a database session and close it after the request."""

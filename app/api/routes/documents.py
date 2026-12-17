@@ -21,7 +21,7 @@ from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException, s
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.core.config import ALLOWED_CLASSIFICATIONS, get_all_allowed_classifications
+from app.core.config import get_all_allowed_classifications
 from app.database.session import get_db
 from app.database.models import Document
 from app.database import repository
@@ -63,14 +63,7 @@ async def ingest_files(
     Pipeline per file: Validate → Save → Register → Extract (Docling)
     → Preprocess → Embed → Qdrant upsert
     """
-    # ── Validate classification ───────────────────────────────────────────────
-    if classification not in ALLOWED_CLASSIFICATIONS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Invalid classification '{classification}'. Allowed: {ALLOWED_CLASSIFICATIONS}",
-        )
-
-    # ── Validate classification ───────────────────────────────────────────────
+    # ── Validate classification (built-in + dynamic DB classifications) ─────
     allowed = get_all_allowed_classifications(db)
     if classification not in allowed:
         raise HTTPException(
@@ -246,6 +239,37 @@ def list_documents(
             }
             for doc in docs
         ],
+    }
+
+
+# ── Get single document status endpoint ──────────────────────────────────────
+
+@router.get("/documents/{document_id}", status_code=status.HTTP_200_OK)
+def get_document(
+    document_id: str,
+    db: Session = Depends(get_db),
+):
+    """
+    Retrieve metadata and ingestion status for a single document by UUID.
+    """
+    doc = repository.get_document_by_id(db, document_id)
+    if doc is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Document '{document_id}' not found.",
+        )
+
+    return {
+        "file_id": doc.id,
+        "original_filename": doc.original_filename,
+        "classification": doc.classification,
+        "status": doc.status,
+        "error_message": doc.error_message,
+        "file_path": doc.file_path,
+        "extracted_json_path": doc.extracted_json_path,
+        "preprocessed_json_path": doc.preprocessed_json_path,
+        "created_at": doc.created_at.isoformat(),
+        "updated_at": doc.updated_at.isoformat(),
     }
 
 

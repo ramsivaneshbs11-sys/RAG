@@ -89,12 +89,13 @@ _anchor_embeddings: dict[str, np.ndarray] | None = None
 
 def _get_anchor_embeddings() -> dict[str, np.ndarray]:
     """
-    Lazily compute and cache the mean anchor embeddings for each subject.
-    Called once on first query — subsequent calls reuse cached values.
+    Lazily compute and cache the mean anchor embeddings for built-in and
+    dynamically registered subjects.
     """
     global _anchor_embeddings
+    model = get_embedding_model()
+
     if _anchor_embeddings is None:
-        model = get_embedding_model()
         _anchor_embeddings = {}
         for subject, anchors in _SUBJECT_ANCHORS.items():
             vecs = model.encode(
@@ -102,12 +103,30 @@ def _get_anchor_embeddings() -> dict[str, np.ndarray]:
                 normalize_embeddings=True,
                 show_progress_bar=False,
             )
-            # Mean-pool anchor embeddings → single representative vector per class
             mean_vec = np.mean(vecs, axis=0)
-            # Re-normalize after mean-pooling
             mean_vec = mean_vec / (np.linalg.norm(mean_vec) + 1e-9)
             _anchor_embeddings[subject] = mean_vec
             logger.info(f"QueryClassifier: anchor embedding cached for '{subject}'")
+
+    # Compute/cache embeddings for any dynamic classifications registered in DB
+    try:
+        from app.database.session import SessionLocal
+        from app.database.classification_models import Classification
+        with SessionLocal() as db:
+            for r in db.query(Classification).all():
+                if r.name not in _anchor_embeddings and r.anchors:
+                    vecs = model.encode(
+                        r.anchors,
+                        normalize_embeddings=True,
+                        show_progress_bar=False,
+                    )
+                    mean_vec = np.mean(vecs, axis=0)
+                    mean_vec = mean_vec / (np.linalg.norm(mean_vec) + 1e-9)
+                    _anchor_embeddings[r.name] = mean_vec
+                    logger.info(f"QueryClassifier: dynamic anchor cached for '{r.name}'")
+    except Exception as exc:
+        logger.debug(f"Could not compute dynamic anchor embeddings: {exc}")
+
     return _anchor_embeddings
 
 
@@ -179,7 +198,7 @@ JSON Output (exactly three keys):
             "https://api.groq.com/openai/v1/chat/completions",
             headers=headers,
             json=payload,
-            timeout=10.0
+            timeout=25.0
         )
         resp.raise_for_status()
         raw_response = resp.json()["choices"][0]["message"]["content"].strip()

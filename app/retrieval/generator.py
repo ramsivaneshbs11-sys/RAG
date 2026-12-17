@@ -53,7 +53,8 @@ CA_RERANK_SCORE_THRESHOLD: float = -5.0
 _RE_CHK_PARENS  = re.compile(r'\((?:chk_\w+[\s,]*)+\)')   # (chk_001, chk_002)
 _RE_CHK_BRACKETS = re.compile(r'\[(?:chk_\w+[\s,]*)+\]')  # [chk_001, chk_002]
 _RE_CHK_BARE     = re.compile(r'chk_\w+')                   # bare chk_xxx leftovers
-_RE_EMPTY_PARENS = re.compile(r'\(\s*,?\s*\)')              # empty parens ( )
+_RE_EMPTY_PARENS   = re.compile(r'\(\s*,?\s*\)')              # empty parens ( )
+_RE_EMPTY_BRACKETS = re.compile(r'\[\s*\]')                     # empty brackets [ ]
 _RE_PUNCT_SPACE  = re.compile(r'\s+([.,;:!?])')              # 'press .' -> 'press.'
 _RE_MULTI_SPACE  = re.compile(r'  +')                        # double spaces
 _RE_MULTI_NL     = re.compile(r'\n{3,}')                     # 3+ newlines -> 2
@@ -149,7 +150,11 @@ def format_citations(citations: list[str], chunks: list[dict]) -> list[dict]:
 
     result = []
     for cid in citations:
-        chunk = chunk_map.get(cid, {})
+        chunk = chunk_map.get(cid)
+        if not chunk:
+            # Anti-hallucination: Drop citation IDs not in retrieved chunks
+            logger.warning(f"[Generator] Dropping hallucinated citation ID: '{cid}' (not in retrieved chunks)")
+            continue
         meta  = chunk.get("metadata", {})
         file_id = chunk.get("file_id")
 
@@ -189,8 +194,10 @@ def _call_groq(prompt: str, mode: str = "prelims", max_tokens: int | None = None
         "Content-Type": "application/json",
     }
     if max_tokens is None:
-        _MODE_TOKENS = {"mains": 1600, "current_affairs": 1024}
-        max_tokens = _MODE_TOKENS.get(mode, 768)
+        _MODE_TOKENS = {"mains": 3000, "current_affairs": 2048}
+        max_tokens = _MODE_TOKENS.get(mode, 2048)
+    else:
+        max_tokens = max(max_tokens, 2048)  # gpt-oss-120b outputs reasoning tokens before JSON
 
     payload = {
         "model": GROQ_MODEL,
@@ -502,44 +509,35 @@ def generate_grounded_answer(
             mode        (str)        — prompt mode used
             sub_mode    (str)        — sub_mode used
     """
-    # ── Layer 1: Score Gate ────────────────────────────────────────────────────
+    # ── Layer 1: Score Gate & Graceful Mentor Fallback ────────────────────────
+    # If no chunks are retrieved or confidence is low, we do NOT refuse!
+    # Instead, we pass a notice to the LLM so it answers from standard
+    # UPSC syllabus knowledge while being transparent with the student.
+    using_mentor_fallback = False
     if not chunks:
-        logger.warning(f"[Generator] No chunks for query: '{query[:60]}' — gated.")
-        return {
-            "answer":         "I don't have enough information in my knowledge base to answer this question.",
-            "answered":       False,
-            "citations":      [],
-            "rich_citations": [],
-            "gated":          True,
-            "gate_reason":    "No chunks retrieved from the knowledge base.",
-            "mode":           mode,
-            "sub_mode":       sub_mode,
-        }
-
-    best_rerank_score = max(c.get("rerank_score", 0.0) for c in chunks)
-    # Mode-aware threshold: CA uses -5.0 (news text scores lower on MS-MARCO cross-encoder)
-    effective_threshold = CA_RERANK_SCORE_THRESHOLD if mode == "current_affairs" else RERANK_SCORE_THRESHOLD
-    if best_rerank_score < effective_threshold:
-        logger.warning(
-            f"[Generator] Score gate triggered — best rerank_score={best_rerank_score:.3f} "
-            f"< threshold={effective_threshold} (mode={mode}) for query: '{query[:60]}'"
-        )
-        return {
-            "answer":         "I don't have enough information in my knowledge base to answer this question.",
-            "answered":       False,
-            "citations":      [],
-            "rich_citations": [],
-            "gated":          True,
-            "gate_reason": (
-                f"Retrieval confidence too low (best rerank score: {best_rerank_score:.3f}). "
-                "The question may be outside the scope of the available documents."
-            ),
-            "mode":           mode,
-            "sub_mode":       sub_mode,
-        }
+        logger.info(f"[Generator] No chunks retrieved for '{query[:60]}' — engaging Mentor Fallback.")
+        using_mentor_fallback = True
+    else:
+        best_rerank_score = max(c.get("rerank_score", 0.0) for c in chunks)
+        effective_threshold = CA_RERANK_SCORE_THRESHOLD if mode == "current_affairs" else RERANK_SCORE_THRESHOLD
+        if best_rerank_score < effective_threshold:
+            logger.info(
+                f"[Generator] Low retrieval score ({best_rerank_score:.3f} < {effective_threshold}) "
+                f"— engaging Mentor Fallback for '{query[:60]}'."
+            )
+            using_mentor_fallback = True
 
     # ── Layer 2 + 3: Mode-specific Prompt with Citation Enforcement ─────────────
-    context_block = _build_context_block(chunks)
+    if using_mentor_fallback or not chunks:
+        context_block = (
+            "[NO DIRECT PDF CHUNKS MATCHED IN LOCAL REPOSITORY]\n"
+            "Note for Generator: Answer thoroughly as an expert UPSC Mentor using standard "
+            "UPSC syllabus references (NCERT / Laxmikanth / Spectrum / PIB standards).\n"
+            "STRICT ANTI-HALLUCINATION RULE: Since no local repository chunks are provided, "
+            "you MUST return empty citations: \"citations\": []. Do NOT invent chunk IDs."
+        )
+    else:
+        context_block = _build_context_block(chunks)
     intent_info = detect_query_intent_and_constraints(query)
     archetype = intent_info.get("archetype", "standard_mains")
     word_limit = intent_info.get("word_limit", 250)
@@ -547,15 +545,15 @@ def generate_grounded_answer(
     # Dynamic token budget calculation (approx 1 token per 0.7 words + JSON schema buffer)
     if mode == "mains":
         if archetype == "indetail":
-            calc_tokens = 2048
+            calc_tokens = 3000
         elif archetype in ("summary", "brief"):
-            calc_tokens = 800
+            calc_tokens = 1200   # ⚡ speed: brief answers don't need 2048
         else:
-            calc_tokens = max(1024, int(word_limit * 2.5))
+            calc_tokens = max(2048, int(word_limit * 2.5))
     elif mode == "current_affairs":
-        calc_tokens = 1200
+        calc_tokens = 2048
     else:
-        calc_tokens = 768
+        calc_tokens = 2048   # Safe headroom for reasoning tokens + complete JSON
 
     try:
         selected_prompt = get_prompt(mode, sub_mode=sub_mode, query=query)
@@ -614,12 +612,27 @@ def generate_grounded_answer(
         answered  = bool(result.get("answered", False))
         citations = result.get("citations", [])
 
+        # Anti-hallucination citation enforcement
+        if using_mentor_fallback or not chunks:
+            citations = []
+        else:
+            valid_chunk_ids = {c.get("chunk_id") for c in chunks if c.get("chunk_id")}
+            citations = [cid for cid in citations if cid in valid_chunk_ids]
+
+        # Anti-hallucination citation enforcement
+        if using_mentor_fallback or not chunks:
+            citations = []
+        else:
+            valid_chunk_ids = {c.get("chunk_id") for c in chunks if c.get("chunk_id")}
+            citations = [cid for cid in citations if cid in valid_chunk_ids]
+
         # ── Strip ALL inline citation tags from user-facing answer ────────────
         # Uses pre-compiled regexes (compiled once at module load, reused every call)
         answer = _RE_CHK_PARENS.sub('', answer)   # (chk_001, chk_002)
         answer = _RE_CHK_BRACKETS.sub('', answer) # [chk_001, chk_002]
         answer = _RE_CHK_BARE.sub('', answer)      # bare chk_xxx leftovers
-        answer = _RE_EMPTY_PARENS.sub('', answer)  # empty parens
+        answer = _RE_EMPTY_PARENS.sub('', answer)   # empty parens ( )
+        answer = _RE_EMPTY_BRACKETS.sub('', answer) # empty brackets [ ]
         answer = _RE_PUNCT_SPACE.sub(r'\1', answer) # fix 'press .' -> 'press.'
         answer = _RE_MULTI_SPACE.sub(' ', answer).strip()
 

@@ -100,13 +100,14 @@ LANGUAGE AND PRESENTATION
 6. Avoid excessive jargon and generic coaching language.
 7. Use bold text only for important terms and conclusions.
 8. Every single fact you state must be directly traceable to the provided CONTEXT PASSAGES.
-9. You never fabricate scheme names, article numbers, dates, statistics, or committee names.
+9. You NEVER fabricate scheme names, article numbers, dates, statistics, judicial benches, or committee names.
+10. STRICT ZERO-HALLUCINATION GUARD: If context is provided, never state facts outside the context. If context is empty, strictly adhere to NCERT/Laxmikanth facts without inventing details.
+11. CITATION INTEGRITY: In "citations", output ONLY chunk IDs (e.g. "chk_001") that appear word-for-word in CONTEXT PASSAGES. Never invent chunk IDs.
 """
 
 _INSUFFICIENCY_MSG = (
-    "The study material in my knowledge base does not have sufficient verified information "
-    "to answer this accurately. I recommend consulting standard references like Laxmikanth, "
-    "NCERT, or official government sources for this specific point."
+    "📌 **UPSC Mentor Note**: This specific topic is not yet available in our verified uploaded library, "
+    "but as per the standard UPSC Civil Services syllabus, here is the factual explanation:\n\n"
 )
 
 # ── Prelims placeholder — built dynamically ───────────────────────────────────
@@ -280,22 +281,23 @@ def _build_prelims_prompt(query: str) -> str:
         )
 
     insuf_json = '{{"answer": "' + _INSUFFICIENCY_MSG + '", "answered": false, "citations": []}}'
-    answer_json = '{{"answer": "<answer>", "answered": true, "citations": ["chk_001"]}}'
+    answer_json = '{{"answer": "<answer>", "answered": true, "citations": ["<exact_chunk_id_from_context>"]}}'
     return (
         _MENTOR_PERSONA + "\n\n"
         "==================================================\n"
         "MODE: PRELIMS\n"
         "==================================================\n"
-        "You are now answering a UPSC Prelims-oriented question. "
-        "Answer ONLY using the CONTEXT PASSAGES below. No outside knowledge.\n\n"
+        "You are now answering a UPSC Prelims-oriented question as an expert UPSC Mentor.\n\n"
         "RULES:\n"
+        "- PRIMARY: Ground your answer in the CONTEXT PASSAGES below whenever present and cite them in citations.\n"
+        "- MENTOR FALLBACK: If the CONTEXT PASSAGES are empty or do not mention the requested topic, "
+        "do NOT refuse or say 'I don't have enough info'. Instead, answer factually using your deep UPSC syllabus knowledge "
+        "and prefix the answer with: '📌 **UPSC Mentor Note**: This topic is not in our verified library chunks yet, but here is the exam-tested breakdown:'\n"
         "- Follow the directive format below precisely.\n"
-        "- Every fact, article, scheme, or statistic must appear in the context. If not present, omit it.\n"
         "- Use **bold** for all key terms, scheme names, articles, and important phrases.\n"
         "- Never output citation labels like chk_001 or [chk_001] in your answer text.\n"
         "- Begin your answer with: Mode: Prelims | Subject: <subject> | Topic: <topic> | "
-        "UPSC Syllabus Link: <link> | Question Demand: <demand>\n"
-        "- If context cannot support the answer: return the insufficiency JSON shown below.\n\n"
+        "UPSC Syllabus Link: <link> | Question Demand: <demand>\n\n"
         f"DIRECTIVE ({info['description']}):\n"
         + directive + "\n\n"
         "INSUFFICIENCY:\n"
@@ -397,23 +399,24 @@ def _build_dynamic_mains_prompt(query: str) -> str:
         )
 
     insuf_json = '{{"answer": "' + _INSUFFICIENCY_MSG + '", "answered": false, "citations": []}}'
-    answer_json = '{{"answer": "<answer>", "answered": true, "citations": ["chk_001"]}}'
+    answer_json = '{{"answer": "<answer>", "answered": true, "citations": ["<exact_chunk_id_from_context>"]}}'
     return (
         _MENTOR_PERSONA + "\n\n"
         "==================================================\n"
         "MODE: MAINS\n"
         "==================================================\n"
-        "You are now crafting a UPSC Mains-quality analytical answer. "
-        "Answer ONLY using the CONTEXT PASSAGES below. No outside knowledge.\n\n"
+        "You are now crafting a UPSC Mains-quality analytical answer as an expert UPSC Mentor.\n\n"
         "RULES:\n"
+        "- PRIMARY: Ground your answer in the CONTEXT PASSAGES below whenever present and cite them in citations.\n"
+        "- MENTOR FALLBACK: If the CONTEXT PASSAGES are empty or lack the specific answer, "
+        "do NOT refuse. Answer thoroughly using your comprehensive UPSC syllabus knowledge (Laxmikanth/NCERT standard) "
+        "and prefix the answer with: '📌 **UPSC Mentor Note**: Sourced from general UPSC syllabus standard references:'\n"
         f"- Follow the directive format and word limit (~{wl} words) exactly.\n"
-        "- Every fact, scheme, statistic, article, or case reference must appear in the context. If not present, omit it.\n"
         "- Use **bold** for key terms, sub-headings, and important phrases — critical for UPSC answer quality.\n"
         "- Never output citation labels like chk_001 or [chk_001] in your answer text.\n"
         "- Begin your answer with: Mode: Mains | Subject: <subject> | Topic: <topic> | "
         "UPSC Syllabus Link: <link> | Question Demand: <demand>\n"
-        "- Distinguish clearly between: Verified fact | Interpretation | Analysis | Example | Inference.\n"
-        "- If context cannot support the answer: return the insufficiency JSON shown below.\n\n"
+        "- Distinguish clearly between: Verified fact | Interpretation | Analysis | Example | Inference.\n\n"
         f"DIRECTIVE ({info['description']}):\n"
         + directive + "\n\n"
         "INSUFFICIENCY:\n"

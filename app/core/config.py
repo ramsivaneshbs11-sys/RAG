@@ -2,11 +2,39 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-# ── Root of the daily/ workspace ───────────────────────────────────────────
-BASE_DIR = Path(__file__).resolve().parent.parent.parent  # daily/
+# ── Root of the workspace ──────────────────────────────────────────────────
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 # Load environment variables from the .env file
 load_dotenv(BASE_DIR / ".env")  # reload configuration for Groq API activation
+
+
+def _parse_csv_env(name: str, default: str = "") -> list[str]:
+    """Parse a comma-separated environment variable into a stripped list."""
+    raw = os.environ.get(name, default)
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+# ── Standalone API Metadata, Auth & CORS ───────────────────────────────────
+API_TITLE: str = os.environ.get("API_TITLE", "UPSC RAG — Standalone API")
+API_VERSION: str = os.environ.get("API_VERSION", "3.0.0")
+
+# Comma-separated API keys in API_KEYS (or single key in API_KEY).
+# When empty, authentication is disabled (open mode for local/internal apps).
+API_KEYS: list[str] = _parse_csv_env("API_KEYS") or _parse_csv_env("API_KEY")
+
+# Comma-separated allowed CORS origins (default: "*" for external app integration).
+CORS_ORIGINS: list[str] = _parse_csv_env("CORS_ORIGINS", "*") or ["*"]
+_default_cors_creds = "false" if CORS_ORIGINS == ["*"] else "true"
+CORS_ALLOW_CREDENTIALS: bool = (
+    os.environ.get("CORS_ALLOW_CREDENTIALS", _default_cors_creds).lower() == "true"
+)
+
+# Runtime lifecycle toggles for standalone deployments / multi-worker setups
+PRELOAD_MODELS: bool = os.environ.get("PRELOAD_MODELS", "true").lower() == "true"
+ENABLE_NEWS_SCHEDULER: bool = (
+    os.environ.get("ENABLE_NEWS_SCHEDULER", "true").lower() == "true"
+)
 
 # ── PostgreSQL connection ──────────────────────────────────────────────────
 # Set this as an environment variable or create a .env file.
@@ -187,6 +215,10 @@ NEWS_SCRAPER_CRON_MINUTE: int = int(os.environ.get("NEWS_SCRAPER_CRON_MINUTE", "
 NEWS_RETENTION_DAYS: int = int(os.environ.get("NEWS_RETENTION_DAYS", "365"))
 # Max articles fetched per news source per run
 NEWS_MAX_ARTICLES: int = int(os.environ.get("NEWS_MAX_ARTICLES", "8"))
+# Canonical JSON store for daily news briefings (inside project data/ directory)
+DAILY_NEWS_JSON_PATH: Path = Path(
+    os.environ.get("DAILY_NEWS_JSON_PATH", str(BASE_DIR / "data" / "daily_news.json"))
+)
 
 # ── Observability ─────────────────────────────────────────────────────────────
 # When True, logs per-stage latency (search / scrape / rerank / gen) to console

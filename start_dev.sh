@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# UPSC RAG Assistant — Linux & macOS Startup Script
+# UPSC RAG Standalone API — Linux & macOS Startup Script
 # ==============================================================================
 set -e
 
@@ -9,21 +9,19 @@ cd "$DIR"
 
 echo ""
 echo "================================================="
-echo "   UPSC CHATBOT & RAG — LINUX STARTUP SCRIPT    "
+echo "   UPSC RAG — STANDALONE API STARTUP SCRIPT      "
 echo "================================================="
 echo ""
 echo "Select execution mode:"
-echo "  [1] Unified Backend Mode (RECOMMENDED) — Serves UI + API on :8000"
-echo "      (Runs only backend; serves pre-built React frontend + FastAPI together)"
-echo "  [2] Dev Mode (Dual) — Backend on :8000 + Vite Frontend on :5173 (Hot Reload)"
-echo "  [3] Rebuild UI & Run — Runs 'npm run build' first, then starts backend on :8000"
-echo "  [4] Full Docker Compose — Starts Qdrant + App containers in background"
+echo "  [1] Standalone API (Dev with --reload) — :8000"
+echo "  [2] Standalone API (Production)        — :8000"
+echo "  [3] Docker Compose (API + Qdrant)      — background containers"
 echo ""
-read -p "Enter choice [1-4] (Default: 1): " MODE
+read -p "Enter choice [1-3] (Default: 1): " MODE
 MODE=${MODE:-1}
 
 # Ensure Qdrant is running if not in docker-compose mode
-if [ "$MODE" != "4" ]; then
+if [ "$MODE" != "3" ]; then
     if command -v docker &> /dev/null; then
         if [ ! "$(docker ps -q -f name=qdrant_db)" ]; then
             if [ "$(docker ps -aq -f status=exited -f name=qdrant_db)" ]; then
@@ -64,67 +62,34 @@ case "$MODE" in
         echo ""
         echo "Clearing port 8000 if occupied..."
         kill_port 8000
-        echo "Starting Unified FastAPI Server (Backend + Frontend)..."
-        echo "Access Full Web Application at: http://localhost:8000"
-        echo "API Swagger Documentation at:   http://localhost:8000/docs"
+        echo "Starting Standalone FastAPI Server (Dev --reload)..."
+        echo "API Base URL : http://localhost:8000"
+        echo "Swagger Docs : http://localhost:8000/docs"
+        echo "Readiness    : http://localhost:8000/health/ready"
         echo ""
         python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
         ;;
 
     2)
         echo ""
-        echo "Clearing ports 8000 and 5173..."
+        echo "Clearing port 8000 if occupied..."
         kill_port 8000
-        kill_port 5173
-
-        cleanup() {
-            echo ""
-            echo "Stopping servers..."
-            kill_port 8000
-            kill_port 5173
-            exit 0
-        }
-        trap cleanup SIGINT SIGTERM
-
-        echo "[1/2] Starting Backend on http://localhost:8000..."
-        python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload &
-        BACKEND_PID=$!
-
-        sleep 2
-        echo "[2/2] Starting Frontend with Vite HMR on http://localhost:5173..."
-        cd frontend && npm run dev &
-        FRONTEND_PID=$!
-
+        echo "Starting Standalone FastAPI Server (Production)..."
+        echo "API Base URL : http://localhost:8000"
+        echo "Swagger Docs : http://localhost:8000/docs"
         echo ""
-        echo "================================================="
-        echo "  Dev servers running!"
-        echo "  Frontend (Vite) : http://localhost:5173"
-        echo "  Backend (API)   : http://localhost:8000"
-        echo "  Press Ctrl+C to terminate both servers."
-        echo "================================================="
-        wait $BACKEND_PID $FRONTEND_PID
+        python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000
         ;;
 
     3)
         echo ""
-        echo "Building React frontend for production..."
-        cd frontend
-        npm install
-        npm run build
-        cd ..
-        echo "Frontend build completed successfully ✓"
-        echo "Starting Unified FastAPI Server on :8000..."
-        kill_port 8000
-        python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-        ;;
-
-    4)
-        echo ""
-        echo "Launching all services with Docker Compose..."
+        echo "Launching Standalone API + Qdrant with Docker Compose..."
         docker compose up -d --build
         echo ""
-        echo "Containers started! Access app at: http://localhost:8000"
-        echo "View logs with: docker compose logs -f"
+        echo "Containers started!"
+        echo "  API Base : http://localhost:8000"
+        echo "  Swagger  : http://localhost:8000/docs"
+        echo "  Logs     : docker compose logs -f"
         ;;
 
     *)
